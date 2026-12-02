@@ -996,7 +996,11 @@
   }
 
   function isPlayerInsideDoor(door) {
-    return overlapsRect(state.player.x, state.player.y, door);
+    const player = state.player;
+    return player.x + PLAYER_HALF_WIDTH > door.x
+      && player.x - PLAYER_HALF_WIDTH < door.x + door.width
+      && player.y + PLAYER_HALF_HEIGHT > door.y
+      && player.y - PLAYER_HALF_HEIGHT < door.y + door.height;
   }
 
   function updateDoors(deltaTime) {
@@ -1986,6 +1990,7 @@
   function showResultOverlay(result, reason = "") {
     resultOverlay.dataset.result = result;
     resultOverlay.hidden = false;
+    resultContinue.hidden = result === "game-over";
     pauseOverlay.hidden = true;
     const levelName = state.currentPuzzle?.title ?? "FILAMENT THERMOPILE";
     resultLevelLabel.textContent = `SECTOR ${String(state.currentLevel).padStart(2, "0")} · ${levelName.toUpperCase()}`;
