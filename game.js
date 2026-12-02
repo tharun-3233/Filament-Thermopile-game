@@ -19,12 +19,27 @@
     soundOn: true,
     audioContext: null,
     completed: false,
+    paused: false,
+    thermopileActive: false,
+    player: {
+      x: 298,
+      y: 458,
+      velocityX: 0,
+      velocityY: 0,
+      facingX: 1,
+      facingY: 0,
+      walking: false,
+      stepPhase: 0,
+    },
+    doorOpen: false,
   };
 
   const menuOverlay = document.querySelector("#menu-overlay");
   const gameConsole = document.querySelector("#game-console");
   const puzzleBoard = document.querySelector("#puzzle-board");
   const appStatus = document.querySelector("#app-status");
+  const pauseOverlay = document.querySelector("#pause-overlay");
+  const operatorStatus = document.querySelector("#operator-status");
   const progressStorageKey = "filamentThermopile.progress";
   const soundStorageKey = "filamentThermopile.sound";
   const DIRECTIONS = ["N", "E", "S", "W"];
@@ -74,6 +89,17 @@
 
   const DESIGN_WIDTH = 1100;
   const DESIGN_HEIGHT = 618;
+  const PLAYER_HALF_WIDTH = 11;
+  const PLAYER_HALF_HEIGHT = 12;
+  const PLAYER_SPEED = 190;
+  const ROOM_BOUNDS = { left: 47, right: 1053, top: 430, bottom: 592 };
+  const BULKHEAD = { x: 310, y: 430, width: 36, height: 150 };
+  const FLOOR_OBSTACLES = [
+    { x: 22, y: 474, width: 260, height: 85 },
+    { x: 414, y: 500, width: 272, height: 59 },
+    { x: 818, y: 474, width: 260, height: 85 },
+  ];
+  const heldKeys = new Set();
 
   function announce(message) {
     appStatus.textContent = message;
@@ -154,6 +180,9 @@
   function showMenuScreen(name) {
     menuOverlay.hidden = false;
     gameConsole.hidden = true;
+    state.paused = false;
+    pauseOverlay.hidden = true;
+    heldKeys.clear();
     menuOverlay.querySelectorAll("[data-screen]").forEach((screen) => {
       screen.hidden = screen.dataset.screen !== name;
     });
@@ -342,6 +371,11 @@
     state.currentLevel = levelNumber;
     state.currentPuzzle = JSON.parse(JSON.stringify(LEVELS[levelNumber - 1]));
     state.completed = false;
+    state.paused = false;
+    pauseOverlay.hidden = true;
+    heldKeys.clear();
+    resetOperator();
+    operatorStatus.textContent = "WASD / ARROWS MOVE · E INTERACT · SPACE THERMOPILE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
     gameConsole.querySelector(".puzzle-title").textContent = state.currentPuzzle.title.toUpperCase();
     gameConsole.querySelector(".next-level-button").hidden = true;
@@ -389,6 +423,182 @@
       default:
         console.error(`Unknown game menu action: ${action}`);
     }
+  }
+
+  function resetOperator() {
+    state.player.x = 298;
+    state.player.y = 458;
+    state.player.velocityX = 0;
+    state.player.velocityY = 0;
+    state.player.facingX = 1;
+    state.player.facingY = 0;
+    state.player.walking = false;
+    state.player.stepPhase = 0;
+    state.doorOpen = false;
+    state.thermopileActive = false;
+  }
+
+  function restartCurrentLevel() {
+    if (!state.currentPuzzle) return;
+    heldKeys.clear();
+    state.currentPuzzle.cells.forEach((cell, index) => {
+      cell.rotation = LEVELS[state.currentLevel - 1].cells[index].rotation;
+    });
+    state.completed = false;
+    state.paused = false;
+    pauseOverlay.hidden = true;
+    gameConsole.querySelector(".next-level-button").hidden = true;
+    resetOperator();
+    operatorStatus.textContent = "SECTOR RESTARTED — THERMAL ENGINEER READY";
+    drawPuzzle();
+  }
+
+  function isGameActive() {
+    return Boolean(state.currentPuzzle) && !gameConsole.hidden;
+  }
+
+  function overlapsRect(x, y, rect, paddingX = PLAYER_HALF_WIDTH, paddingY = PLAYER_HALF_HEIGHT) {
+    return (
+      x + paddingX > rect.x
+      && x - paddingX < rect.x + rect.width
+      && y + paddingY > rect.y
+      && y - paddingY < rect.y + rect.height
+    );
+  }
+
+  function isPositionBlocked(x, y) {
+    if (
+      x - PLAYER_HALF_WIDTH < ROOM_BOUNDS.left
+      || x + PLAYER_HALF_WIDTH > ROOM_BOUNDS.right
+      || y - PLAYER_HALF_HEIGHT < ROOM_BOUNDS.top
+      || y + PLAYER_HALF_HEIGHT > ROOM_BOUNDS.bottom
+    ) {
+      return true;
+    }
+
+    if (!state.doorOpen && overlapsRect(x, y, BULKHEAD)) return true;
+    return FLOOR_OBSTACLES.some((obstacle) => overlapsRect(x, y, obstacle));
+  }
+
+  function interactWithNearbySystem() {
+    const player = state.player;
+    const nearestX = Math.max(BULKHEAD.x, Math.min(player.x, BULKHEAD.x + BULKHEAD.width));
+    const nearestY = Math.max(BULKHEAD.y, Math.min(player.y, BULKHEAD.y + BULKHEAD.height));
+
+    if (Math.hypot(player.x - nearestX, player.y - nearestY) <= 55) {
+      if (state.doorOpen && overlapsRect(player.x, player.y, BULKHEAD)) {
+        operatorStatus.textContent = "BULKHEAD CANNOT CLOSE WHILE THE ENGINEER IS IN THE DOORWAY";
+        return;
+      }
+      state.doorOpen = !state.doorOpen;
+      operatorStatus.textContent = state.doorOpen
+        ? "BULKHEAD OPEN — ACCESS GRANTED"
+        : "BULKHEAD SEALED — ACCESS DENIED";
+      playTone(state.doorOpen ? 660 : 340, 0.14);
+      return;
+    }
+
+    operatorStatus.textContent = "MOVE CLOSE TO THE BULKHEAD TO INTERACT";
+  }
+
+  function activateThermopile() {
+    const distance = Math.hypot(state.player.x - 550, state.player.y - 285);
+    if (distance > 235) {
+      operatorStatus.textContent = "THERMOPILE OUT OF RANGE — APPROACH THE CORE";
+      return;
+    }
+
+    state.thermopileActive = !state.thermopileActive;
+    operatorStatus.textContent = state.thermopileActive
+      ? "THERMOPILE ACTIVATED — CORE ENERGY RISING"
+      : "THERMOPILE STANDBY — CORE STABILIZED";
+    playTone(state.thermopileActive ? 760 : 300, 0.2);
+  }
+
+  function setPaused(paused) {
+    if (!isGameActive()) return;
+    state.paused = paused;
+    pauseOverlay.hidden = !paused;
+    if (paused) {
+      heldKeys.clear();
+      state.player.velocityX = 0;
+      state.player.velocityY = 0;
+      state.player.walking = false;
+    }
+  }
+
+  function handleKeyboardDown(event) {
+    if (!isGameActive()) return;
+
+    const movementCode = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(event.code);
+    if (movementCode) event.preventDefault();
+
+    if (event.code === "Escape") {
+      event.preventDefault();
+      setPaused(!state.paused);
+      return;
+    }
+
+    if (state.paused) return;
+
+    const actionKeys = ["KeyE", "Space", "KeyR"];
+    if (actionKeys.includes(event.code) && event.repeat) return;
+
+    if (event.code === "KeyE") {
+      interactWithNearbySystem();
+    } else if (event.code === "Space") {
+      activateThermopile();
+    } else if (event.code === "KeyR") {
+      restartCurrentLevel();
+    } else if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].includes(event.code)) {
+      heldKeys.add(event.code);
+    }
+  }
+
+  function handleKeyboardUp(event) {
+    heldKeys.delete(event.code);
+  }
+
+  function updateOperator(deltaTime) {
+    if (!isGameActive() || state.paused) return;
+
+    const player = state.player;
+    const up = heldKeys.has("KeyW") || heldKeys.has("ArrowUp");
+    const down = heldKeys.has("KeyS") || heldKeys.has("ArrowDown");
+    const left = heldKeys.has("KeyA") || heldKeys.has("ArrowLeft");
+    const right = heldKeys.has("KeyD") || heldKeys.has("ArrowRight");
+    let inputX = Number(right) - Number(left);
+    let inputY = Number(down) - Number(up);
+    const inputLength = Math.hypot(inputX, inputY);
+
+    if (inputLength) {
+      inputX /= inputLength;
+      inputY /= inputLength;
+      player.facingX = inputX;
+      player.facingY = inputY;
+    }
+
+    const response = Math.min(1, deltaTime * 13);
+    player.velocityX += (inputX * PLAYER_SPEED - player.velocityX) * response;
+    player.velocityY += (inputY * PLAYER_SPEED - player.velocityY) * response;
+    if (!inputLength && Math.abs(player.velocityX) < 1) player.velocityX = 0;
+    if (!inputLength && Math.abs(player.velocityY) < 1) player.velocityY = 0;
+
+    const moveX = player.velocityX * deltaTime;
+    const moveY = player.velocityY * deltaTime;
+    if (!isPositionBlocked(player.x + moveX, player.y)) {
+      player.x += moveX;
+    } else {
+      player.velocityX = 0;
+    }
+    if (!isPositionBlocked(player.x, player.y + moveY)) {
+      player.y += moveY;
+    } else {
+      player.velocityY = 0;
+    }
+
+    player.walking = Math.hypot(player.velocityX, player.velocityY) > 12;
+    if (player.walking) player.stepPhase += deltaTime * 11;
   }
 
   function roundedRect(x, y, width, height, radius, fill, stroke) {
@@ -687,12 +897,12 @@
 
     const coreGradient = context.createRadialGradient(0, -6, 4, 0, 0, 76);
     coreGradient.addColorStop(0, "#fff1bd");
-    coreGradient.addColorStop(0.12, "#ffc16b");
-    coreGradient.addColorStop(0.34, "#ff7347");
-    coreGradient.addColorStop(0.68, "#a63c38");
+    coreGradient.addColorStop(0.12, state.thermopileActive ? "#fff08a" : "#ffc16b");
+    coreGradient.addColorStop(0.34, state.thermopileActive ? "#ffb13f" : "#ff7347");
+    coreGradient.addColorStop(0.68, state.thermopileActive ? "#db4a31" : "#a63c38");
     coreGradient.addColorStop(1, "#2a2029");
-    context.shadowColor = "#ff7445";
-    context.shadowBlur = 34;
+    context.shadowColor = state.thermopileActive ? "#ffc747" : "#ff7445";
+    context.shadowBlur = state.thermopileActive ? 48 : 34;
     context.fillStyle = coreGradient;
     context.beginPath();
     context.arc(0, 0, 71, 0, Math.PI * 2);
@@ -704,6 +914,13 @@
     context.beginPath();
     context.arc(0, 0, 80, 0, Math.PI * 2);
     context.stroke();
+    if (state.thermopileActive) {
+      context.strokeStyle = "rgb(255 201 95 / 72%)";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(0, 0, 88 + Math.sin(state.elapsed * 5) * 3, 0, Math.PI * 2);
+      context.stroke();
+    }
 
     const filamentColor = "#ffe6b0";
     context.save();
@@ -796,6 +1013,149 @@
     drawText("SIMULATION  00:0" + Math.floor(state.elapsed % 10), 1075, 599, 7, "#718f91", { align: "right", spacing: 1 });
   }
 
+  function drawBulkhead() {
+    context.save();
+    context.fillStyle = "#13232a";
+    context.fillRect(302, 430, 7, 150);
+    context.fillRect(347, 430, 7, 150);
+    context.fillStyle = "#35525a";
+    context.fillRect(300, 430, 3, 150);
+    context.fillRect(353, 430, 3, 150);
+
+    if (state.doorOpen) {
+      const openPanel = context.createLinearGradient(304, 0, 321, 0);
+      openPanel.addColorStop(0, "#243a40");
+      openPanel.addColorStop(1, "#101c22");
+      context.fillStyle = openPanel;
+      context.fillRect(305, 433, 15, 144);
+      context.fillStyle = "#68e5d6";
+      context.shadowColor = "#50e4d7";
+      context.shadowBlur = 9;
+      context.fillRect(309, 440, 2, 10);
+      context.fillRect(309, 560, 2, 10);
+      drawText("OPEN", 312, 506, 6, "#7bd8c8", { weight: 700, spacing: 0.6 });
+    } else {
+      const sealedPanel = context.createLinearGradient(310, 0, 346, 0);
+      sealedPanel.addColorStop(0, "#1a2c33");
+      sealedPanel.addColorStop(0.5, "#29434a");
+      sealedPanel.addColorStop(1, "#14232a");
+      context.fillStyle = sealedPanel;
+      context.fillRect(305, 433, 44, 144);
+      context.strokeStyle = "rgb(97 136 140 / 32%)";
+      context.lineWidth = 1;
+      for (let y = 444; y < 570; y += 14) {
+        context.beginPath();
+        context.moveTo(310, y);
+        context.lineTo(344, y - 7);
+        context.stroke();
+      }
+      context.fillStyle = "#ff9561";
+      context.shadowColor = "#ff714d";
+      context.shadowBlur = 10;
+      context.beginPath();
+      context.arc(341, 505, 2.5, 0, Math.PI * 2);
+      context.fill();
+      context.shadowBlur = 0;
+      drawText("SEALED", 327, 512, 6, "#b68670", { weight: 700, align: "center", spacing: 0.5 });
+    }
+
+    context.restore();
+  }
+
+  function drawOperator() {
+    if (!isGameActive()) return;
+
+    const player = state.player;
+    const walk = player.walking ? Math.sin(player.stepPhase) : 0;
+    const bob = player.walking ? Math.abs(Math.sin(player.stepPhase)) * 1.4 : Math.sin(state.elapsed * 2.2) * 1.1;
+    const x = player.x;
+    const y = player.y + bob;
+    const visualScale = Math.min(1.4, Math.max(1, 410 / state.width));
+    const visor = player.facingX > 0.35
+      ? { x: 2, y: -25, width: 7, height: 7 }
+      : player.facingX < -0.35
+        ? { x: -9, y: -25, width: 7, height: 7 }
+        : player.facingY < 0
+          ? { x: -5, y: -30, width: 10, height: 5 }
+          : { x: -5, y: -19, width: 10, height: 5 };
+
+    context.save();
+    context.translate(x, y);
+    context.scale(visualScale, visualScale);
+
+    context.fillStyle = "rgb(0 0 0 / 44%)";
+    context.beginPath();
+    context.ellipse(0, 12, 14, 4.5, 0, 0, Math.PI * 2);
+    context.fill();
+
+    const step = walk * 3;
+    drawGlowLine([[-5, 4], [-6 + step, 11], [-6 + step, 13]], "#9ce5df", 3.2, 5);
+    drawGlowLine([[5, 4], [6 - step, 11], [6 - step, 13]], "#9ce5df", 3.2, 5);
+    roundedRect(-10 + step, 11, 8, 3, 1.5, "#d4e5db", "#5a9c9b");
+    roundedRect(2 - step, 11, 8, 3, 1.5, "#d4e5db", "#5a9c9b");
+
+    const backpack = context.createLinearGradient(-14, -18, -9, -4);
+    backpack.addColorStop(0, "#53969a");
+    backpack.addColorStop(1, "#1c343b");
+    roundedRect(-14, -19, 6, 18, 2, backpack, "#75d7d2");
+    context.fillStyle = "#ff9a57";
+    context.shadowColor = "#ff8751";
+    context.shadowBlur = 7;
+    context.fillRect(-13, -16, 2, 4);
+    context.shadowBlur = 0;
+
+    const armor = context.createLinearGradient(-9, -18, 9, 5);
+    armor.addColorStop(0, "#e1eee0");
+    armor.addColorStop(0.38, "#8db9b5");
+    armor.addColorStop(1, "#345b62");
+    roundedRect(-9, -19, 18, 23, 5, armor, "#b4e8dd");
+    roundedRect(-5, -12, 10, 7, 2, "#15383f", "#5cd0d0");
+    context.fillStyle = state.thermopileActive ? "#ff9a55" : "#6ce9e2";
+    context.shadowColor = context.fillStyle;
+    context.shadowBlur = 8;
+    context.beginPath();
+    context.arc(0, -8.5, 1.7, 0, Math.PI * 2);
+    context.fill();
+    context.shadowBlur = 0;
+
+    const armColor = "#91c4bf";
+    drawGlowLine([[-8, -15], [-12, -9 + walk * 2], [-10, -5 + walk * 2]], armColor, 3.4, 4);
+    drawGlowLine([[8, -15], [12, -9 - walk * 2], [10, -5 - walk * 2]], armColor, 3.4, 4);
+    context.fillStyle = "#d1e6db";
+    context.beginPath();
+    context.arc(-10, -4 + walk * 2, 2.3, 0, Math.PI * 2);
+    context.arc(10, -4 - walk * 2, 2.3, 0, Math.PI * 2);
+    context.fill();
+
+    const helmet = context.createLinearGradient(-8, -35, 8, -19);
+    helmet.addColorStop(0, "#f0f3dc");
+    helmet.addColorStop(0.48, "#9ec8bf");
+    helmet.addColorStop(1, "#456b70");
+    roundedRect(-8, -34, 16, 15, 5, helmet, "#c8f2e7");
+    roundedRect(visor.x, visor.y, visor.width, visor.height, 2, "#0b2932", "#67e6e5");
+    context.save();
+    context.shadowColor = "#5ceaf0";
+    context.shadowBlur = 9;
+    context.fillStyle = "#86ffff";
+    context.fillRect(visor.x + 1.5, visor.y + 1.5, Math.max(1, visor.width - 3), Math.max(1, visor.height - 3));
+    context.restore();
+
+    context.strokeStyle = "#b5ece0";
+    context.lineWidth = 1.3;
+    context.beginPath();
+    context.moveTo(-2, -34);
+    context.lineTo(-4, -39);
+    context.stroke();
+    context.fillStyle = "#ff9b5c";
+    context.shadowColor = "#ff8154";
+    context.shadowBlur = 7;
+    context.beginPath();
+    context.arc(-4, -40, 2, 0, Math.PI * 2);
+    context.fill();
+
+    context.restore();
+  }
+
   function resizeCanvas() {
     const bounds = canvas.getBoundingClientRect();
     const pixelRatio = window.devicePixelRatio || 1;
@@ -817,7 +1177,8 @@
   }
 
   function update(deltaTime) {
-    state.elapsed += deltaTime;
+    if (!state.paused) state.elapsed += deltaTime;
+    updateOperator(deltaTime);
   }
 
   function render() {
@@ -832,6 +1193,8 @@
     drawEquipment();
     drawThermopile();
     drawReadouts();
+    drawBulkhead();
+    drawOperator();
   }
 
   function frame(timestamp) {
@@ -879,6 +1242,32 @@
     }
   });
 
+  pauseOverlay.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-pause-action]");
+    if (!target) return;
+
+    switch (target.dataset.pauseAction) {
+      case "resume":
+        setPaused(false);
+        break;
+      case "restart":
+        restartCurrentLevel();
+        break;
+      case "menu":
+        showMenuScreen("home");
+        break;
+      default:
+        console.error(`Unknown pause menu action: ${target.dataset.pauseAction}`);
+    }
+  });
+
+  window.addEventListener("keydown", handleKeyboardDown);
+  window.addEventListener("keyup", handleKeyboardUp);
+  window.addEventListener("blur", () => {
+    heldKeys.clear();
+    state.player.velocityX = 0;
+    state.player.velocityY = 0;
+  });
   loadSavedSettings();
   updateSoundButton();
   updateLevelButtons();

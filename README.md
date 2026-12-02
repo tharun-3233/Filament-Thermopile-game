@@ -34,3 +34,15 @@ unlocked sector; rotate conduit tiles clockwise to connect the coolant inlet to
 the thermal outlet. Completing a sector unlocks the next one. Unlocked sectors
 and the sound preference are saved in the browser's `localStorage`. The sound
 toggle controls synthesized interface and puzzle sounds.
+
+## Thermal engineer controls
+
+- **W / A / S / D** or **Arrow keys** — move the engineer with directional
+  collision against room boundaries, the bulkhead, and lab consoles.
+- **E** — open or close the nearby bulkhead.
+- **Space** — activate or deactivate the thermopile when in range.
+- **R** — restart the current sector and reset the engineer.
+- **Esc** — pause or resume the simulation.
+
+The engineer's movement, footsteps, and idle animation are drawn in the Canvas
+lab. The pause panel also offers resume, restart, and return-to-menu actions.

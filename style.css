@@ -128,6 +128,71 @@ h1 span {
   pointer-events: none;
 }
 
+.pause-overlay {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(3 9 13 / 79%);
+  backdrop-filter: blur(7px);
+}
+
+.pause-overlay[hidden] {
+  display: none;
+}
+
+.pause-card {
+  width: min(100%, 24rem);
+  padding: clamp(1.1rem, 3vw, 1.8rem);
+  border: 1px solid #3b6368;
+  background:
+    radial-gradient(ellipse at 50% 0, rgb(41 144 148 / 15%), transparent 62%),
+    #0b171d;
+  box-shadow: 0 0 50px rgb(34 204 207 / 10%);
+}
+
+.pause-card .menu-eyebrow {
+  margin-bottom: 0.7rem;
+}
+
+.pause-card h2 {
+  margin: 0;
+  color: #e8f4ef;
+  font-size: clamp(1.2rem, 3vw, 1.75rem);
+  letter-spacing: 0.1em;
+}
+
+.pause-card h2 span {
+  color: #81d8dc;
+  font-weight: 350;
+}
+
+.pause-card > p:not(.menu-eyebrow, .pause-hint) {
+  margin: 0.5rem 0 1rem;
+  color: #8ca4a5;
+  font-size: 0.75rem;
+}
+
+.pause-actions {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.pause-actions .menu-button {
+  min-height: 2.4rem;
+}
+
+.pause-hint {
+  margin: 0.9rem 0 0;
+  color: #568d92;
+  font-size: 0.55rem;
+  font-weight: 650;
+  letter-spacing: 0.13em;
+  text-align: center;
+}
+
 .menu-topbar {
   position: absolute;
   z-index: 2;
@@ -644,6 +709,21 @@ h1 span {
   margin: 0.35rem 0 0;
   color: #80999b;
   font-size: 0.72rem;
+}
+
+.operator-status {
+  margin: 0.65rem 0 0;
+  color: #77bec1;
+  font-size: 0.56rem;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.operator-status span {
+  padding: 0 0.25rem;
+  color: #42656a;
 }
 
 .puzzle-controls {

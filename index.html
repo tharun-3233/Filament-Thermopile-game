@@ -97,9 +97,10 @@
               <p class="menu-eyebrow">FIELD MANUAL / OPERATOR TRAINING</p>
               <h2 id="how-to-title">HOW TO <span>PLAY</span></h2>
               <div class="instruction-list">
-                <p><b>01</b><span><strong>ROTATE THE FILAMENTS</strong><small>Click a conduit tile to turn it 90° clockwise.</small></span></p>
-                <p><b>02</b><span><strong>CONNECT THE ROUTE</strong><small>Link the cyan coolant inlet to the amber thermal outlet.</small></span></p>
-                <p><b>03</b><span><strong>STABILIZE THE CORE</strong><small>Complete the path to unlock the next sector. Progress saves automatically.</small></span></p>
+                <p><b>01</b><span><strong>MOVE THE ENGINEER</strong><small>Use WASD or the arrow keys to walk around the laboratory.</small></span></p>
+                <p><b>02</b><span><strong>OPERATE THE LAB</strong><small>Press E near the bulkhead, Space near the thermopile, R to restart, or Esc to pause.</small></span></p>
+                <p><b>03</b><span><strong>ROUTE THE ENERGY</strong><small>Rotate conduit tiles to connect the coolant inlet to the thermal outlet.</small></span></p>
+                <p><b>04</b><span><strong>STABILIZE THE CORE</strong><small>Complete the route to unlock the next sector. Progress saves automatically.</small></span></p>
               </div>
               <button class="text-button" type="button" data-action="home">← BACK TO MAIN MENU</button>
             </div>
@@ -121,6 +122,25 @@
 
           <p id="app-status" class="app-status" role="status" aria-live="polite"></p>
         </section>
+        <section id="pause-overlay" class="pause-overlay" aria-label="Game paused" hidden>
+          <div class="pause-card">
+            <p class="menu-eyebrow"><span class="live-dot"></span> THERMAL SYSTEMS ON HOLD</p>
+            <h2>SIMULATION <span>PAUSED</span></h2>
+            <p>Operator controls are suspended.</p>
+            <div class="pause-actions">
+              <button class="menu-button primary-button" type="button" data-pause-action="resume">
+                <span class="button-index">01</span><span>RESUME</span><span class="button-arrow">↗</span>
+              </button>
+              <button class="menu-button" type="button" data-pause-action="restart">
+                <span class="button-index">02</span><span>RESTART SECTOR</span><span class="button-arrow">↻</span>
+              </button>
+              <button class="menu-button" type="button" data-pause-action="menu">
+                <span class="button-index">03</span><span>MAIN MENU</span><span class="button-arrow">›</span>
+              </button>
+            </div>
+            <p class="pause-hint">PRESS ESC TO RESUME</p>
+          </div>
+        </section>
       </div>
 
       <section id="game-console" class="game-console" aria-label="Thermal routing puzzle" hidden>
@@ -128,7 +148,7 @@
           <div>
             <p class="menu-eyebrow">ACTIVE SIMULATION <span class="puzzle-sector"></span></p>
             <h2 class="puzzle-title"></h2>
-            <p class="puzzle-instruction">Rotate each conduit to connect the cyan inlet to the amber outlet.</p>
+            <p class="puzzle-instruction">Rotate conduits and guide the thermal engineer through the lab.</p>
           </div>
           <div class="puzzle-controls">
             <button class="console-button" type="button" data-action="reset">RESET ROUTE</button>
@@ -145,6 +165,7 @@
           <button class="console-button next-level-button" type="button" data-action="next" hidden>NEXT SECTOR →</button>
           <button class="console-button" type="button" data-action="levels">SELECT SECTOR</button>
         </div>
+        <p id="operator-status" class="operator-status" role="status" aria-live="polite">WASD / ARROWS MOVE <span>·</span> E INTERACT <span>·</span> SPACE THERMOPILE <span>·</span> R RESTART <span>·</span> ESC PAUSE</p>
       </section>
 
       <footer class="game-footer">
