@@ -1,40 +1,82 @@
 # FILAMENT THERMOPILE
 
-A lightweight 2D game starter built with HTML5, CSS3, vanilla JavaScript, and
-the HTML5 Canvas API. No build step or framework is required.
+**FILAMENT THERMOPILE** is a complete, browser-native 2D thermal laboratory
+puzzle game. Explore three connected sectors as a thermal engineer, harvest
+energy, route power through competing systems, manage overheating, and reach
+the extraction portal.
 
-## Run with VS Code Live Server
+The project uses HTML5 Canvas, CSS3, and plain JavaScript. It has no build step,
+third-party runtime libraries, paid APIs, or external authentication. All
+visuals are drawn locally and sound effects are synthesized with the Web Audio
+API.
 
-1. Open this folder in Visual Studio Code.
-2. Install the **Live Server** extension if it is not already installed.
-3. Right-click `index.html` and choose **Open with Live Server**.
+## Requirements
 
-The game will open in your browser. Live Server reloads the page when you save
-changes.
+- A modern browser with HTML5 Canvas, JavaScript, and `localStorage` support.
+- Visual Studio Code (recommended for editing).
+- The **Live Server** VS Code extension (recommended for local play and
+  automatic reloads).
+
+No Node.js, package installation, API keys, or network connection is required
+to play.
+
+## Installation and VS Code setup
+
+1. Place the project folder on your computer.
+2. In VS Code, choose **File → Open Folder…** and select the project folder.
+3. Confirm that these four project files are present in that folder:
+   `index.html`, `style.css`, `game.js`, and `README.md`.
+4. To play, install the **Live Server** extension by Ritwick Dey from the VS
+   Code Extensions view if it is not already installed.
+5. In the VS Code Explorer, right-click `index.html` and select **Open with
+   Live Server**. Your default browser opens the local game. Save edits to
+   reload the page.
+
+You can also open `index.html` directly in a modern browser. Live Server is
+recommended because browser storage and audio behavior can vary for `file:`
+URLs.
 
 ## Project files
 
-- `index.html` — page structure, canvas, and stylesheet/script references.
-- `style.css` — responsive layout, animated menu, and puzzle presentation.
-- `game.js` — canvas setup, animated lab scene, menu state, puzzle levels,
-  progress persistence, and the `requestAnimationFrame` loop.
+- `index.html` — accessible menu, Canvas, HUD, mission panels, and result
+  screens.
+- `style.css` — responsive interface, laboratory framing, animated menus,
+  HUD panels, and transition styling.
+- `game.js` — Canvas rendering and animation loop, player and collision
+  systems, thermal mechanics, sound, mission progression, and saved settings.
+- `README.md` — setup, controls, level walkthroughs, and game-system reference.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| **W / A / S / D** or **Arrow keys** | Move the thermal engineer |
+| **E** | Interact with a nearby door |
+| **Space** | Activate/deactivate a nearby thermopile array or cooling ember |
+| **Output HUD buttons** | Activate chutes and adjust the shared energy split |
+| **R** | Restart the current sector |
+| **Esc** | Pause or resume |
+
+Use the on-screen controls and objective panels as your in-game guide. Sound is
+available after the first keyboard or pointer interaction and can be muted
+from the menu or mission HUD.
 
 ## Game loop
 
-The animation loop calculates elapsed time between frames, calls `update()` and
-`render()`, then schedules the next frame. The canvas drawing buffer scales with
-the display's pixel ratio so the game remains crisp on high-density screens.
-Add gameplay state and logic to `game.js`, keeping simulation in `update()` and
-drawing in `render()`.
+The `requestAnimationFrame` loop calculates frame time, updates active game
+systems, draws the Canvas scene, and schedules the next frame. The canvas
+scales with the display's pixel ratio for crisp rendering on high-density
+screens. Simulation and rendering are kept in separate `update()` and
+`render()` functions.
 
-## Menu and puzzle
+## Menu, progression, and saved settings
 
-The main menu opens over the animated laboratory. Start the guided first
-mission or choose an unlocked sector. Sector 2 is a thermal distribution
-mission; the final sector combines a conduit route, competing outputs, and a
-timed airlock. Completing a mission unlocks the next sector.
-Unlocked sectors and the sound preference are saved in the browser's
-`localStorage`.
+Start the guided first mission or choose any unlocked sector from **Level
+Selection**. Complete a sector to unlock the next one; finishing the finale
+shows the game-completed screen. Continue, restart, and return-to-menu actions
+are available on result screens; a failure screen offers a restart and a return to
+the menu. Sector unlocks and the sound preference are saved in the browser's
+`localStorage` for that local browser profile.
 
 ## Sound and ambience
 
@@ -61,8 +103,8 @@ The simulation moves between `main-menu`, `playing`, `paused`,
 level and resumes from the pause screen; **R** restarts the current level while
 playing, paused, or on a result screen. Completing a sector saves its unlock
 before showing the result screen. Continue starts the next unlocked sector,
-returns to the menu after the finale, or retries after a failure. Restart Level
-replays the current sector, and Return to Menu opens the main menu without
+returns to the menu after the finale. Restart Level replays the current sector
+or retries after a failure, and Return to Menu opens the main menu without
 clearing saved progress.
 
 ## First level: The First Filament
