@@ -75,6 +75,10 @@
   const energySource = document.querySelector("#energy-source");
   const outputBalanceStatus = document.querySelector("#output-balance-status");
   const outputChuteCards = [...document.querySelectorAll("[data-output-chute]")];
+  const missionLevel = document.querySelector("#mission-level");
+  const missionPromptCopy = document.querySelector("#mission-prompt-copy");
+  const missionAlert = document.querySelector("#mission-alert");
+  const missionAlertCopy = document.querySelector("#mission-alert-copy");
   const progressStorageKey = "filamentThermopile.progress";
   const soundStorageKey = "filamentThermopile.sound";
   const DIRECTIONS = ["N", "E", "S", "W"];
@@ -833,6 +837,7 @@
     operatorStatus.textContent = underpowered
       ? `CHUTE ${underpowered.id} UNDERPOWERED AT ${underpowered.allocation}% — REBALANCE TO AT LEAST 40%`
       : `OUTPUT SPLIT SET — CHUTE A ${state.outputChutes[0].allocation}% / CHUTE B ${state.outputChutes[1].allocation}%`;
+    updateMissionHud();
   }
 
   function toggleOutputChute(chuteId) {
@@ -1253,6 +1258,51 @@
     if (state.chargingEmberId) sourceLabel = `SOURCE: ${state.chargingEmberId} · HARVESTING`;
     if (state.chargingArrayId) sourceLabel = `SOURCE: ${state.chargingArrayId} · CHARGING`;
     energySource.textContent = sourceLabel;
+  }
+
+  function updateMissionHud() {
+    if (!missionLevel || !missionPromptCopy || !missionAlert || !missionAlertCopy) return;
+    if (state.currentLevel < 1 || !state.currentPuzzle) return;
+
+    const levelTitle = gameConsole.querySelector(".puzzle-title").textContent;
+    const sector = String(state.currentLevel).padStart(2, "0");
+    const nextLevelLabel = `SECTOR ${sector} · ${levelTitle}`;
+    if (missionLevel.textContent !== nextLevelLabel) missionLevel.textContent = nextLevelLabel;
+
+    const prompt = operatorStatus.textContent.trim();
+    if (prompt && missionPromptCopy.textContent !== prompt) missionPromptCopy.textContent = prompt;
+
+    const overheated = state.outputChutes.find((chute) => chute.anode.overheated);
+    const hotAnode = state.outputChutes.find((chute) => (
+      chute.anode.temperature >= chute.anode.warningTemperature
+    ));
+    const underpowered = state.outputChutes.find(
+      (chute) => chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION,
+    );
+    const lowEnergy = state.player.energy <= state.player.maxEnergy * 0.2;
+    let alert = { state: "nominal", text: "SYSTEMS NOMINAL" };
+
+    if (overheated) {
+      alert = { state: "critical", text: `CRITICAL · ANODE ${overheated.anode.id} OVERHEATED` };
+    } else if (hotAnode) {
+      alert = {
+        state: "warning",
+        text: `WARNING · ANODE ${hotAnode.anode.id} AT ${Math.floor(hotAnode.anode.temperature)}°C`,
+      };
+    } else if (underpowered) {
+      alert = { state: "warning", text: `WARNING · CHUTE ${underpowered.id} UNDERPOWERED` };
+    } else if (lowEnergy && isGameActive()) {
+      alert = { state: "warning", text: "LOW ENERGY · RECHARGE AT A THERMAL CELL" };
+    } else if (/INSUFFICIENT|DEPLETED|SUPPLY LOST|WARNING|CRITICAL/i.test(prompt)) {
+      alert = { state: "warning", text: prompt };
+    }
+
+    if (missionAlert.dataset.state !== alert.state) {
+      missionAlert.dataset.state = alert.state;
+      missionAlert.classList.toggle("mission-alert--warning", alert.state === "warning");
+      missionAlert.classList.toggle("mission-alert--critical", alert.state === "critical");
+    }
+    if (missionAlertCopy.textContent !== alert.text) missionAlertCopy.textContent = alert.text;
     updateOutputHud();
   }
 
@@ -1868,6 +1918,7 @@
       gameConsole.querySelector(".result-message").textContent = "CORE STABLE — OUTPUT BALANCE AND D-02 RELEASED";
       operatorStatus.textContent = "CORE STABILIZED — BALANCE BOTH OUTPUTS TO RELEASE THE FINAL AIRLOCK";
       updateLevelThreeObjectives();
+      updateMissionHud();
       playTone(740, 0.2);
       return;
     }
@@ -1918,6 +1969,7 @@
         : state.currentLevel === 3
           ? "FINAL MISSION COMPLETE — CORE STABLE · ALL SYSTEMS SECURED"
         : `${ROUTE_TRANSFER_COST} ENERGY TRANSFERRED TO THE CORE`;
+    updateMissionHud();
     if (state.currentLevel === 1) {
       document.querySelector("#tutorial-step").textContent = "MISSION COMPLETE";
       document.querySelector("#tutorial-instruction").textContent = "Extraction successful. The First Filament is restored and the next sector is now available.";
@@ -2009,6 +2061,7 @@
         : levelNumber === 3 ? "RESTART FINAL MISSION" : "RESET ROUTE";
     gameConsole.querySelector(".next-level-button").hidden = true;
     document.querySelector("#level-two-next").hidden = true;
+    updateMissionHud();
     setMenuVisibility(false);
     drawPuzzle();
     if (firstLevel) setFirstLevelTutorialStage(0);
@@ -4081,6 +4134,7 @@
     updateLevelTwoMission();
     updateLevelThreeMission();
     updateEnergyEffects(deltaTime);
+    updateMissionHud();
   }
 
   function render() {

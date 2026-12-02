@@ -155,9 +155,31 @@
             <button class="console-button" type="button" data-action="home">MAIN MENU</button>
           </div>
         </div>
+        <section class="mission-hud" aria-label="Live mission status">
+          <div class="mission-hud-top">
+            <div class="mission-level-readout">
+              <span class="hud-kicker">CURRENT LEVEL</span>
+              <strong id="mission-level">SECTOR 01 · THE FIRST FILAMENT</strong>
+            </div>
+            <div class="mission-prompt">
+              <span class="hud-kicker">CURRENT OBJECTIVE / INTERACTION</span>
+              <p id="mission-prompt-copy">Move to the tungsten array to begin.</p>
+            </div>
+            <div id="mission-alert" class="mission-alert" data-state="nominal" role="status" aria-live="polite">
+              <i aria-hidden="true"></i><span id="mission-alert-copy">SYSTEMS NOMINAL</span>
+            </div>
+          </div>
+          <div class="mission-controls" aria-label="Quick controls">
+            <span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> MOVE</span>
+            <span><kbd>E</kbd> INTERACT</span>
+            <span><kbd>SPACE</kbd> ACTIVATE</span>
+            <span><kbd>ESC</kbd> PAUSE</span>
+          </div>
+          <p id="operator-status" class="sr-only" role="status" aria-live="polite">WASD / ARROWS MOVE · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE</p>
+        </section>
         <section class="energy-hud" aria-label="Thermal engineer energy">
           <div class="energy-hud-heading">
-            <span class="energy-label"><i aria-hidden="true"></i> ENGINEER ENERGY</span>
+            <span class="energy-label"><i aria-hidden="true"></i> THERMAL ENERGY</span>
             <span class="energy-value"><strong id="energy-current">60</strong><span> / </span><span id="energy-maximum">100</span><small>UNITS</small></span>
           </div>
           <div
@@ -293,7 +315,6 @@
           <button class="console-button next-level-button" type="button" data-action="next" hidden>NEXT SECTOR →</button>
           <button class="console-button" type="button" data-action="levels">SELECT SECTOR</button>
         </div>
-        <p id="operator-status" class="operator-status" role="status" aria-live="polite">WASD / ARROWS MOVE <span>·</span> E DOOR PANEL <span>·</span> SPACE ARRAY / EMBER / CORE <span>·</span> R RESTART <span>·</span> ESC PAUSE</p>
       </section>
 
       <footer class="game-footer">

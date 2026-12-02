@@ -95,6 +95,17 @@ the Filament Vault to recover energy while the outputs charge. Keep each chute
 at or below 4 units/sec to avoid overheating its anode; warning indicators
 appear at 70°C, before the 100°C shutdown threshold.
 
+## In-game HUD
+
+The mission console sits below the Canvas so it never obscures the laboratory
+playfield. Its live status strip shows the current sector, the active objective
+or nearby interaction prompt, quick control reminders, and a system warning
+indicator. The energy meter shows current and maximum capacity with collection
+and consumption rates. In sectors with output systems, each chute card reports
+its stored energy, supply allocation, activation state, and associated glass
+anode temperature. Tutorial steps and sector objectives remain visible as
+separate panels, and the dashboard reflows for narrow screens.
+
 ## Tile maps and collision
 
 Each sector is described by a `LEVEL_MAP_LAYOUTS` entry in `game.js`: spawn,
