@@ -32,6 +32,7 @@
     nearbyDoorId: null,
     outputChutes: [],
     outputEffectTimer: 0,
+    missionHudTimer: 0,
     visualEffectsEnabled: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     anodeHudTimer: 0,
     levelTwoObjectiveTimer: 0,
@@ -4253,7 +4254,10 @@
   }
 
   function update(deltaTime) {
-    if (!state.paused) state.elapsed += deltaTime;
+    if (!state.paused) {
+      state.elapsed += deltaTime;
+      state.missionHudTimer += deltaTime;
+    }
     if (state.completed) return;
     updateOperator(deltaTime);
     updateThermalEnergy(deltaTime);
@@ -4265,7 +4269,10 @@
     updateLevelTwoMission();
     updateLevelThreeMission();
     updateEnergyEffects(deltaTime);
-    updateMissionHud();
+    if (state.missionHudTimer >= 0.1) {
+      state.missionHudTimer %= 0.1;
+      updateMissionHud();
+    }
   }
 
   function render() {
