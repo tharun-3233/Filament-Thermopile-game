@@ -40,12 +40,31 @@ toggle controls synthesized interface and puzzle sounds.
 - **W / A / S / D** or **Arrow keys** — move the engineer with directional
   collision against room boundaries, the bulkhead, and lab consoles.
 - **E** — open or close the nearby bulkhead.
-- **Space** — activate or deactivate the thermopile when in range.
+- **Space** — activate or deactivate a nearby tungsten array; when no array is
+  in range, activate or deactivate the central thermopile core.
 - **R** — restart the current sector and reset the engineer.
 - **Esc** — pause or resume the simulation.
 
 The engineer's movement, footsteps, and idle animation are drawn in the Canvas
 lab. The pause panel also offers resume, restart, and return-to-menu actions.
+
+## Tungsten thermopile arrays
+
+Approach one of the three glowing floor arrays and press **Space** to activate
+it. An active array transfers its stored energy into the engineer only while
+the engineer is within its collection range. The array's filament glows and
+the energy HUD shows when transfer is charging; leaving range pauses transfer,
+and pressing **Space** again deactivates the array. Each array has a different
+storage capacity, collection rate, and range:
+
+| Array | Capacity | Collection rate | Range |
+| --- | ---: | ---: | ---: |
+| A-01 Tungsten Bank | 48 units | 12 units/sec | 58 |
+| A-02 Filament Array | 72 units | 20 units/sec | 78 |
+| A-03 Furnace Array | 100 units | 30 units/sec | 98 |
+
+The small array gauge shows remaining stored energy. Array reserves persist
+through sector restarts for the current page session.
 
 ## Thermal energy
 

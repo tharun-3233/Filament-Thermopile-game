@@ -21,6 +21,9 @@
     completed: false,
     paused: false,
     thermopileActive: false,
+    activeArrayId: null,
+    nearbyArrayId: null,
+    chargingArrayId: null,
     player: {
       x: 298,
       y: 458,
@@ -39,6 +42,8 @@
     charging: false,
     energyEffects: [],
     energyEffectTimer: 0,
+    arrayEffectTimer: 0,
+    arrayTransferSinceEffect: 0,
   };
 
   const menuOverlay = document.querySelector("#menu-overlay");
@@ -109,6 +114,44 @@
   const ROOM_BOUNDS = { left: 47, right: 1053, top: 430, bottom: 592 };
   const BULKHEAD = { x: 310, y: 430, width: 36, height: 150 };
   const THERMAL_CELL = { x: 390, y: 458, radius: 52 };
+  const THERMOPILE_ARRAYS = [
+    {
+      id: "A-01",
+      name: "TUNGSTEN BANK",
+      x: 210,
+      y: 448,
+      capacity: 48,
+      energy: 48,
+      collectionRate: 12,
+      collectionRange: 58,
+      color: "#ffc46c",
+      active: false,
+    },
+    {
+      id: "A-02",
+      name: "FILAMENT ARRAY",
+      x: 740,
+      y: 448,
+      capacity: 72,
+      energy: 72,
+      collectionRate: 20,
+      collectionRange: 78,
+      color: "#ff9d58",
+      active: false,
+    },
+    {
+      id: "A-03",
+      name: "FURNACE ARRAY",
+      x: 940,
+      y: 448,
+      capacity: 100,
+      energy: 100,
+      collectionRate: 30,
+      collectionRange: 98,
+      color: "#ff704e",
+      active: false,
+    },
+  ];
   const BULKHEAD_OPEN_COST = 8;
   const THERMOPILE_STARTUP_COST = 12;
   const ROUTE_TRANSFER_COST = 10;
@@ -126,30 +169,46 @@
   function updateEnergyHud() {
     const player = state.player;
     const percentage = (player.energy / player.maxEnergy) * 100;
+    const activeArray = THERMOPILE_ARRAYS.find((array) => array.id === state.activeArrayId);
+    const nearbyArray = THERMOPILE_ARRAYS.find((array) => array.id === state.nearbyArrayId);
+    const displayedArray = activeArray || nearbyArray;
     energyCurrent.textContent = String(Math.floor(player.energy));
     energyMaximum.textContent = String(player.maxEnergy);
     energyMeter.setAttribute("aria-valuemax", String(player.maxEnergy));
     energyMeter.setAttribute("aria-valuenow", String(Math.floor(player.energy)));
     energyMeterFill.style.width = `${percentage}%`;
     energyMeter.classList.toggle("energy-low", percentage <= 20);
-    energyCollectionRate.textContent = `+${player.collectionRate}`;
+    energyCollectionRate.textContent = `+${displayedArray?.collectionRate ?? player.collectionRate}`;
     energyConsumptionRate.textContent = `−${player.consumptionRate}`;
-    energySource.textContent = state.charging
-      ? "SOURCE: THERMAL CELL · COLLECTING"
-      : state.thermopileActive
-        ? "LOAD: THERMOPILE · ACTIVE"
-        : "SOURCE: THERMAL CELL";
+    energySource.textContent = state.chargingArrayId
+      ? `SOURCE: ${state.chargingArrayId} · CHARGING`
+      : activeArray
+        ? `ARRAY ${activeArray.id} · ACTIVE`
+        : nearbyArray
+          ? `ARRAY ${nearbyArray.id} · ${nearbyArray.energy > 0 ? "INACTIVE" : "DEPLETED"}`
+          : state.charging
+            ? "SOURCE: THERMAL CELL · COLLECTING"
+            : state.thermopileActive
+              ? "LOAD: THERMOPILE · ACTIVE"
+              : "SOURCE: THERMAL CELL";
   }
 
-  function addEnergyEffect(type, amount, x = state.player.x, y = state.player.y) {
+  function addEnergyEffect(
+    type,
+    amount,
+    x = state.player.x,
+    y = state.player.y,
+    targetX = 550,
+    targetY = 285,
+  ) {
     state.energyEffects.push({
       type,
       amount,
       x,
       y,
       age: 0,
-      targetX: 550,
-      targetY: 285,
+      targetX,
+      targetY,
     });
   }
 
@@ -227,6 +286,97 @@
     }
 
     if (energyChanged || chargingChanged) updateEnergyHud();
+  }
+
+  function findNearbyThermopileArray() {
+    const player = state.player;
+    return THERMOPILE_ARRAYS
+      .map((array) => ({
+        array,
+        distance: Math.hypot(player.x - array.x, player.y - array.y),
+      }))
+      .filter(({ array, distance }) => distance <= array.collectionRange)
+      .sort((first, second) => first.distance - second.distance)[0]?.array ?? null;
+  }
+
+  function updateThermopileArrays(deltaTime) {
+    if (!isGameActive() || state.paused) return;
+
+    const player = state.player;
+    const previousNearbyArrayId = state.nearbyArrayId;
+    const previousChargingArrayId = state.chargingArrayId;
+    const nearbyArray = findNearbyThermopileArray();
+    const activeArray = THERMOPILE_ARRAYS.find((array) => array.id === state.activeArrayId);
+    let energyChanged = false;
+    let chargingArray = null;
+
+    state.nearbyArrayId = nearbyArray?.id ?? null;
+
+    if (activeArray && activeArray.energy > 0) {
+      const distance = Math.hypot(player.x - activeArray.x, player.y - activeArray.y);
+      if (distance <= activeArray.collectionRange && player.energy < player.maxEnergy) {
+        const transferred = Math.min(
+          activeArray.energy,
+          player.maxEnergy - player.energy,
+          activeArray.collectionRate * deltaTime,
+        );
+        if (transferred > 0) {
+          activeArray.energy = Math.max(0, activeArray.energy - transferred);
+          player.energy = Math.min(player.maxEnergy, player.energy + transferred);
+          state.arrayTransferSinceEffect += transferred;
+          energyChanged = true;
+          chargingArray = activeArray;
+        }
+      }
+    } else if (activeArray) {
+      activeArray.energy = 0;
+      activeArray.active = false;
+      state.activeArrayId = null;
+      operatorStatus.textContent = `ARRAY ${activeArray.id} DEPLETED — NO STORED ENERGY`;
+    }
+
+    state.chargingArrayId = chargingArray?.id ?? null;
+
+    if (state.chargingArrayId !== previousChargingArrayId) {
+      if (chargingArray) {
+        operatorStatus.textContent = `ARRAY ${chargingArray.id} CHARGING — +${chargingArray.collectionRate} ENERGY / SEC`;
+      } else if (previousChargingArrayId) {
+        const stoppedArray = THERMOPILE_ARRAYS.find((array) => array.id === previousChargingArrayId);
+        operatorStatus.textContent = stoppedArray?.energy === 0
+          ? `ARRAY ${previousChargingArrayId} DEPLETED — NO STORED ENERGY`
+          : player.energy >= player.maxEnergy
+            ? `ENERGY CAPACITY REACHED — ARRAY ${previousChargingArrayId} PAUSED`
+            : `ARRAY ${previousChargingArrayId} OUT OF RANGE — TRANSFER PAUSED`;
+      }
+    } else if (state.nearbyArrayId !== previousNearbyArrayId && nearbyArray && !chargingArray) {
+      operatorStatus.textContent = nearbyArray.energy > 0
+        ? `ARRAY ${nearbyArray.id} IN RANGE — ${nearbyArray.capacity} CAP, +${nearbyArray.collectionRate}/SEC, RANGE ${nearbyArray.collectionRange} — PRESS SPACE`
+        : `ARRAY ${nearbyArray.id} DEPLETED — NO STORED ENERGY`;
+    }
+
+    if (chargingArray) {
+      state.arrayEffectTimer += deltaTime;
+      if (state.arrayEffectTimer >= 0.3) {
+        state.arrayEffectTimer %= 0.3;
+        addEnergyEffect(
+          "array",
+          state.arrayTransferSinceEffect,
+          chargingArray.x,
+          chargingArray.y,
+          player.x,
+          player.y,
+        );
+        state.arrayTransferSinceEffect = 0;
+      }
+    } else {
+      state.arrayEffectTimer = 0;
+      state.arrayTransferSinceEffect = 0;
+    }
+
+    if (energyChanged || state.nearbyArrayId !== previousNearbyArrayId
+      || state.chargingArrayId !== previousChargingArrayId) {
+      updateEnergyHud();
+    }
   }
 
   function updateEnergyEffects(deltaTime) {
@@ -522,7 +672,7 @@
     resetOperator();
     gameConsole.querySelector(".transfer-button").hidden = true;
     updateEnergyHud();
-    operatorStatus.textContent = "WASD / ARROWS MOVE · E INTERACT · SPACE THERMOPILE · R RESTART · ESC PAUSE";
+    operatorStatus.textContent = "WASD / ARROWS MOVE · E BULKHEAD · SPACE ARRAY / CORE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
     gameConsole.querySelector(".puzzle-title").textContent = state.currentPuzzle.title.toUpperCase();
     gameConsole.querySelector(".next-level-button").hidden = true;
@@ -584,7 +734,15 @@
     state.doorOpen = false;
     state.thermopileActive = false;
     state.charging = false;
+    THERMOPILE_ARRAYS.forEach((array) => {
+      array.active = false;
+    });
+    state.activeArrayId = null;
+    state.nearbyArrayId = null;
+    state.chargingArrayId = null;
     state.energyEffectTimer = 0;
+    state.arrayEffectTimer = 0;
+    state.arrayTransferSinceEffect = 0;
     state.energyEffects = [];
     updateEnergyHud();
   }
@@ -655,6 +813,33 @@
   }
 
   function activateThermopile() {
+    const nearbyArray = findNearbyThermopileArray();
+    if (nearbyArray) {
+      if (nearbyArray.energy <= 0) {
+        operatorStatus.textContent = `ARRAY ${nearbyArray.id} DEPLETED — NO STORED ENERGY`;
+        return;
+      }
+
+      if (nearbyArray.active) {
+        nearbyArray.active = false;
+        state.activeArrayId = null;
+        state.chargingArrayId = null;
+        operatorStatus.textContent = `ARRAY ${nearbyArray.id} INACTIVE — PRESS SPACE TO REACTIVATE`;
+        playTone(300, 0.16);
+      } else {
+        THERMOPILE_ARRAYS.forEach((array) => {
+          array.active = false;
+        });
+        nearbyArray.active = true;
+        state.activeArrayId = nearbyArray.id;
+        state.chargingArrayId = null;
+        operatorStatus.textContent = `ARRAY ${nearbyArray.id} ACTIVE — STAY WITHIN ${nearbyArray.collectionRange} RANGE TO CHARGE`;
+        playTone(760, 0.2);
+      }
+      updateEnergyHud();
+      return;
+    }
+
     const distance = Math.hypot(state.player.x - 550, state.player.y - 285);
     if (distance > 235) {
       operatorStatus.textContent = "THERMOPILE OUT OF RANGE — APPROACH THE CORE";
@@ -1251,6 +1436,109 @@
     });
   }
 
+  function drawThermopileArrays() {
+    THERMOPILE_ARRAYS.forEach((array, index) => {
+      const distance = Math.hypot(state.player.x - array.x, state.player.y - array.y);
+      const inRange = isGameActive() && distance <= array.collectionRange;
+      const isCharging = state.chargingArrayId === array.id;
+      const active = array.active;
+      const pulse = 0.82 + (Math.sin(state.elapsed * (active ? 8 : 2) + index) + 1) * 0.09;
+      const filamentGlow = active ? (isCharging ? 26 : 17) : 5;
+      const labelColor = array.energy <= 0 ? "#738589" : isCharging ? "#ffd78c" : active ? "#ffb36b" : "#8a9b97";
+      const status = array.energy <= 0
+        ? "DEPLETED"
+        : isCharging
+          ? "CHARGING"
+          : active
+            ? "ACTIVE"
+            : "INACTIVE";
+      const level = Math.max(0, array.energy / array.capacity);
+
+      context.save();
+      context.translate(array.x, array.y);
+
+      context.fillStyle = "rgb(0 0 0 / 45%)";
+      context.beginPath();
+      context.ellipse(0, 15, 29, 6, 0, 0, Math.PI * 2);
+      context.fill();
+      roundedRect(-27, 7, 54, 9, 3, "#14232a", "#526268");
+      roundedRect(-21, 4, 42, 4, 2, "#33454a", "#71817d");
+
+      context.strokeStyle = active ? array.color : "#63706c";
+      context.lineWidth = 2;
+      context.shadowColor = array.color;
+      context.shadowBlur = filamentGlow;
+      context.beginPath();
+      context.moveTo(-17, 3);
+      context.lineTo(-14, -12);
+      context.lineTo(-8, -16);
+      context.lineTo(-3, 3);
+      context.lineTo(3, -16);
+      context.lineTo(8, 3);
+      context.lineTo(14, -12);
+      context.lineTo(17, 3);
+      context.stroke();
+
+      context.strokeStyle = "#fff1bd";
+      context.globalAlpha = active ? pulse : 0.58;
+      context.lineWidth = active ? 2 : 1.2;
+      context.shadowColor = "#fff0bc";
+      context.shadowBlur = active ? filamentGlow : 4;
+      context.beginPath();
+      context.moveTo(-12, -9);
+      context.lineTo(-7, -13);
+      context.lineTo(-2, 0);
+      context.lineTo(3, -13);
+      context.lineTo(8, 0);
+      context.lineTo(13, -9);
+      context.stroke();
+      context.globalAlpha = 1;
+      context.shadowBlur = 0;
+
+      if (active) {
+        context.strokeStyle = isCharging ? "rgb(255 218 143 / 84%)" : `${array.color}99`;
+        context.lineWidth = 1.4;
+        context.beginPath();
+        context.ellipse(0, 1, 25 + pulse * 3, 7 + pulse, 0, 0, Math.PI * 2);
+        context.stroke();
+      }
+
+      context.fillStyle = "#263a3f";
+      context.fillRect(-21, 19, 42, 3);
+      context.fillStyle = array.energy <= 0 ? "#536268" : array.color;
+      context.shadowColor = array.color;
+      context.shadowBlur = active ? 8 : 3;
+      context.fillRect(-21, 19, 42 * level, 3);
+      context.restore();
+
+      drawText(`${array.id}  /  ${array.name}`, array.x, array.y - 35, 6.5, "#bbcbbe", {
+        weight: 700,
+        align: "center",
+        spacing: 0.45,
+      });
+      drawText(status, array.x, array.y - 25, 6, labelColor, {
+        weight: 700,
+        align: "center",
+        spacing: 0.8,
+      });
+      drawText(
+        `${Math.ceil(array.energy)} / ${array.capacity}U  ·  +${array.collectionRate}/S  ·  RANGE ${array.collectionRange}`,
+        array.x,
+        array.y + 29,
+        5.5,
+        "#849795",
+        { weight: 600, align: "center", spacing: 0.2 },
+      );
+      if (inRange && !active && array.energy > 0) {
+        drawText("SPACE TO ACTIVATE", array.x, array.y + 39, 5.5, "#ffe0a2", {
+          weight: 700,
+          align: "center",
+          spacing: 0.5,
+        });
+      }
+    });
+  }
+
   function drawOperator() {
     if (!isGameActive()) return;
 
@@ -1351,13 +1639,37 @@
       const alpha = Math.max(0, 1 - progress);
       const color = effect.type === "collect"
         ? "#6dfff0"
+        : effect.type === "array"
+          ? "#ffd27a"
         : effect.type === "transfer"
           ? "#ffd078"
           : "#ff925c";
 
       context.save();
       context.globalAlpha = alpha;
-      if (effect.type === "transfer") {
+      if (effect.type === "array") {
+        const midpointX = (effect.x + effect.targetX) / 2;
+        const midpointY = (effect.y + effect.targetY) / 2 - 28;
+        drawGlowLine(
+          [[effect.x, effect.y - 10], [midpointX, midpointY], [effect.targetX, effect.targetY - 18]],
+          color,
+          2,
+          15,
+        );
+        const beamProgress = (progress * 1.8) % 1;
+        const particleX = effect.x + (effect.targetX - effect.x) * beamProgress;
+        const particleY = effect.y - 10 + (effect.targetY - 18 - (effect.y - 10)) * beamProgress;
+        context.fillStyle = color;
+        context.shadowColor = color;
+        context.shadowBlur = 16;
+        context.beginPath();
+        context.arc(particleX, particleY, 3, 0, Math.PI * 2);
+        context.fill();
+        drawText(`+${Math.max(1, Math.round(effect.amount))}`, effect.targetX, effect.targetY - 36, 8, color, {
+          weight: 700,
+          align: "center",
+        });
+      } else if (effect.type === "transfer") {
         drawGlowLine(
           [[effect.x, effect.y - 12], [effect.x + 55, effect.y - 70], [effect.targetX, effect.targetY + 75]],
           color,
@@ -1419,6 +1731,7 @@
     if (!state.paused) state.elapsed += deltaTime;
     updateOperator(deltaTime);
     updateThermalEnergy(deltaTime);
+    updateThermopileArrays(deltaTime);
     updateEnergyEffects(deltaTime);
   }
 
@@ -1436,6 +1749,7 @@
     drawReadouts();
     drawBulkhead();
     drawThermalCell();
+    drawThermopileArrays();
     drawOperator();
     drawEnergyEffects();
   }
