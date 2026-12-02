@@ -40,8 +40,8 @@ toggle controls synthesized interface and puzzle sounds.
 - **W / A / S / D** or **Arrow keys** — move the engineer with directional
   collision against room boundaries, the bulkhead, and lab consoles.
 - **E** — open or close the nearby bulkhead.
-- **Space** — activate or deactivate a nearby tungsten array; when no array is
-  in range, activate or deactivate the central thermopile core.
+- **Space** — activate or deactivate a nearby cooling ember or tungsten array;
+  when neither is in range, activate or deactivate the central thermopile core.
 - **R** — restart the current sector and reset the engineer.
 - **Esc** — pause or resume the simulation.
 
@@ -65,6 +65,23 @@ storage capacity, collection rate, and range:
 
 The small array gauge shows remaining stored energy. Array reserves persist
 through sector restarts for the current page session.
+
+## Cooling embers
+
+Cooling embers are limited thermal reserves that the engineer harvests using
+the same **Space** thermopile control. Approach an ember and press **Space** to
+activate it; energy transfers only while the engineer remains within range.
+Orange particle trails and the energy HUD show harvesting, while the ember's
+gauge shows its remaining reserve. An exhausted ember turns to ash and cannot
+be harvested while depleted.
+
+| Ember | Capacity | Harvest rate | Range | Recovery |
+| --- | ---: | ---: | ---: | --- |
+| E-01 Afterglow | 32 units | 16 units/sec | 48 | Does not recharge |
+| E-02 Slow Ember | 50 units | 10 units/sec | 55 | 8-second cooldown, then 0.6 units/sec |
+
+E-02 slowly restores its reserve after its cooldown. Ember reserves and their
+recharge timers persist through sector restarts for the current page session.
 
 ## Thermal energy
 

@@ -24,6 +24,9 @@
     activeArrayId: null,
     nearbyArrayId: null,
     chargingArrayId: null,
+    activeEmberId: null,
+    nearbyEmberId: null,
+    chargingEmberId: null,
     player: {
       x: 298,
       y: 458,
@@ -44,6 +47,8 @@
     energyEffectTimer: 0,
     arrayEffectTimer: 0,
     arrayTransferSinceEffect: 0,
+    emberEffectTimer: 0,
+    emberTransferSinceEffect: 0,
   };
 
   const menuOverlay = document.querySelector("#menu-overlay");
@@ -114,6 +119,42 @@
   const ROOM_BOUNDS = { left: 47, right: 1053, top: 430, bottom: 592 };
   const BULKHEAD = { x: 310, y: 430, width: 36, height: 150 };
   const THERMAL_CELL = { x: 390, y: 458, radius: 52 };
+  const COOLING_EMBERS = [
+    {
+      id: "E-01",
+      name: "AFTERGLOW",
+      x: 110,
+      y: 449,
+      capacity: 32,
+      energy: 32,
+      collectionRate: 16,
+      collectionRange: 48,
+      cooldown: 0,
+      rechargeRate: 0,
+      color: "#ff9b50",
+      cooldownRemaining: 0,
+      active: false,
+      depleted: false,
+      recharging: false,
+    },
+    {
+      id: "E-02",
+      name: "SLOW EMBER",
+      x: 1000,
+      y: 449,
+      capacity: 50,
+      energy: 50,
+      collectionRate: 10,
+      collectionRange: 55,
+      cooldown: 8,
+      rechargeRate: 0.6,
+      color: "#ff7548",
+      cooldownRemaining: 0,
+      active: false,
+      depleted: false,
+      recharging: false,
+    },
+  ];
   const THERMOPILE_ARRAYS = [
     {
       id: "A-01",
@@ -171,26 +212,38 @@
     const percentage = (player.energy / player.maxEnergy) * 100;
     const activeArray = THERMOPILE_ARRAYS.find((array) => array.id === state.activeArrayId);
     const nearbyArray = THERMOPILE_ARRAYS.find((array) => array.id === state.nearbyArrayId);
-    const displayedArray = activeArray || nearbyArray;
+    const activeEmber = COOLING_EMBERS.find((ember) => ember.id === state.activeEmberId);
+    const nearbyEmber = COOLING_EMBERS.find((ember) => ember.id === state.nearbyEmberId);
+    const nearbySource = nearbyEmber || nearbyArray;
+    const displayedSource = activeArray
+      || activeEmber
+      || (state.thermopileActive ? null : nearbySource);
     energyCurrent.textContent = String(Math.floor(player.energy));
     energyMaximum.textContent = String(player.maxEnergy);
     energyMeter.setAttribute("aria-valuemax", String(player.maxEnergy));
     energyMeter.setAttribute("aria-valuenow", String(Math.floor(player.energy)));
     energyMeterFill.style.width = `${percentage}%`;
     energyMeter.classList.toggle("energy-low", percentage <= 20);
-    energyCollectionRate.textContent = `+${displayedArray?.collectionRate ?? player.collectionRate}`;
+    const collectionRate = displayedSource
+      && (displayedSource.energy <= 0 || displayedSource.depleted)
+      ? 0
+      : displayedSource?.collectionRate ?? player.collectionRate;
+    energyCollectionRate.textContent = `+${collectionRate}`;
     energyConsumptionRate.textContent = `−${player.consumptionRate}`;
-    energySource.textContent = state.chargingArrayId
-      ? `SOURCE: ${state.chargingArrayId} · CHARGING`
-      : activeArray
-        ? `ARRAY ${activeArray.id} · ACTIVE`
-        : nearbyArray
-          ? `ARRAY ${nearbyArray.id} · ${nearbyArray.energy > 0 ? "INACTIVE" : "DEPLETED"}`
-          : state.charging
-            ? "SOURCE: THERMAL CELL · COLLECTING"
-            : state.thermopileActive
-              ? "LOAD: THERMOPILE · ACTIVE"
-              : "SOURCE: THERMAL CELL";
+    let sourceLabel = state.charging
+      ? "SOURCE: THERMAL CELL · COLLECTING"
+      : "SOURCE: THERMAL CELL";
+    if (nearbySource && !state.charging) {
+      sourceLabel = nearbySource.id.startsWith("A-")
+        ? `ARRAY ${nearbySource.id} · ${nearbySource.energy > 0 ? "INACTIVE" : "DEPLETED"}`
+        : `EMBER ${nearbySource.id} · ${nearbySource.recharging ? "RECHARGING" : nearbySource.depleted ? nearbySource.cooldownRemaining > 0 ? "COOLING" : "DEPLETED" : "INACTIVE"}`;
+    }
+    if (state.thermopileActive) sourceLabel = "LOAD: THERMOPILE · ACTIVE";
+    if (activeEmber) sourceLabel = `EMBER ${activeEmber.id} · ACTIVE`;
+    if (activeArray) sourceLabel = `ARRAY ${activeArray.id} · ACTIVE`;
+    if (state.chargingEmberId) sourceLabel = `SOURCE: ${state.chargingEmberId} · HARVESTING`;
+    if (state.chargingArrayId) sourceLabel = `SOURCE: ${state.chargingArrayId} · CHARGING`;
+    energySource.textContent = sourceLabel;
   }
 
   function addEnergyEffect(
@@ -299,6 +352,17 @@
       .sort((first, second) => first.distance - second.distance)[0]?.array ?? null;
   }
 
+  function findNearbyCoolingEmber() {
+    const player = state.player;
+    return COOLING_EMBERS
+      .map((ember) => ({
+        ember,
+        distance: Math.hypot(player.x - ember.x, player.y - ember.y),
+      }))
+      .filter(({ ember, distance }) => distance <= ember.collectionRange)
+      .sort((first, second) => first.distance - second.distance)[0]?.ember ?? null;
+  }
+
   function updateThermopileArrays(deltaTime) {
     if (!isGameActive() || state.paused) return;
 
@@ -375,6 +439,139 @@
 
     if (energyChanged || state.nearbyArrayId !== previousNearbyArrayId
       || state.chargingArrayId !== previousChargingArrayId) {
+      updateEnergyHud();
+    }
+  }
+
+  function updateCoolingEmbers(deltaTime) {
+    if (!isGameActive() || state.paused) return;
+
+    const player = state.player;
+    const previousNearbyEmberId = state.nearbyEmberId;
+    const previousChargingEmberId = state.chargingEmberId;
+    const nearbyEmber = findNearbyCoolingEmber();
+    const activeEmber = COOLING_EMBERS.find((ember) => ember.id === state.activeEmberId);
+    let energyChanged = false;
+    let chargingEmber = null;
+    let stateChanged = false;
+
+    state.nearbyEmberId = nearbyEmber?.id ?? null;
+
+    COOLING_EMBERS.forEach((ember) => {
+      if (!ember.depleted) return;
+
+      if (ember.cooldownRemaining > 0) {
+        ember.cooldownRemaining = Math.max(0, ember.cooldownRemaining - deltaTime);
+        if (ember.cooldownRemaining === 0 && ember.rechargeRate > 0) {
+          ember.recharging = true;
+          if (state.nearbyEmberId === ember.id) {
+            operatorStatus.textContent = `EMBER ${ember.id} RECHARGING — +${ember.rechargeRate}/SEC`;
+          }
+          stateChanged = true;
+        }
+        return;
+      }
+
+      if (ember.recharging && ember.rechargeRate > 0) {
+        ember.energy = Math.min(ember.capacity, ember.energy + ember.rechargeRate * deltaTime);
+        energyChanged = true;
+        if (ember.energy >= ember.capacity) {
+          ember.energy = ember.capacity;
+          ember.depleted = false;
+          ember.recharging = false;
+          ember.cooldownRemaining = 0;
+          stateChanged = true;
+          if (state.nearbyEmberId === ember.id) {
+            operatorStatus.textContent = `EMBER ${ember.id} RECHARGED — PRESS SPACE TO HARVEST`;
+          }
+        }
+      }
+    });
+
+    if (activeEmber && activeEmber.energy > 0) {
+      const distance = Math.hypot(player.x - activeEmber.x, player.y - activeEmber.y);
+      if (distance <= activeEmber.collectionRange && player.energy < player.maxEnergy) {
+        const transferred = Math.min(
+          activeEmber.energy,
+          player.maxEnergy - player.energy,
+          activeEmber.collectionRate * deltaTime,
+        );
+        if (transferred > 0) {
+          activeEmber.energy = Math.max(0, activeEmber.energy - transferred);
+          player.energy = Math.min(player.maxEnergy, player.energy + transferred);
+          state.emberTransferSinceEffect += transferred;
+          energyChanged = true;
+          chargingEmber = activeEmber;
+        }
+
+        if (activeEmber.energy <= 0) {
+          activeEmber.energy = 0;
+          activeEmber.active = false;
+          activeEmber.depleted = true;
+          activeEmber.recharging = false;
+          activeEmber.cooldownRemaining = activeEmber.cooldown;
+          state.activeEmberId = null;
+          chargingEmber = null;
+          stateChanged = true;
+          operatorStatus.textContent = activeEmber.cooldown > 0
+            ? `EMBER ${activeEmber.id} DEPLETED — RECHARGE IN ${activeEmber.cooldown} SEC`
+            : `EMBER ${activeEmber.id} DEPLETED — NO ENERGY REMAINS`;
+        }
+      }
+    } else if (activeEmber) {
+      activeEmber.energy = 0;
+      activeEmber.active = false;
+      activeEmber.depleted = true;
+      activeEmber.cooldownRemaining = activeEmber.cooldown;
+      state.activeEmberId = null;
+      stateChanged = true;
+    }
+
+    state.chargingEmberId = chargingEmber?.id ?? null;
+    if (state.chargingEmberId !== previousChargingEmberId) {
+      if (chargingEmber) {
+        operatorStatus.textContent = `EMBER ${chargingEmber.id} HARVESTING — +${chargingEmber.collectionRate} ENERGY / SEC`;
+      } else if (previousChargingEmberId && !stateChanged) {
+        const stoppedEmber = COOLING_EMBERS.find((ember) => ember.id === previousChargingEmberId);
+        operatorStatus.textContent = player.energy >= player.maxEnergy
+          ? `ENERGY CAPACITY REACHED — EMBER ${previousChargingEmberId} PAUSED`
+          : stoppedEmber?.depleted
+            ? `EMBER ${previousChargingEmberId} DEPLETED`
+            : `EMBER ${previousChargingEmberId} OUT OF RANGE — HARVEST PAUSED`;
+      }
+    } else if (state.nearbyEmberId !== previousNearbyEmberId && nearbyEmber && !chargingEmber) {
+      operatorStatus.textContent = nearbyEmber.depleted
+        ? nearbyEmber.recharging
+          ? `EMBER ${nearbyEmber.id} RECHARGING — ${nearbyEmber.energy.toFixed(0)} / ${nearbyEmber.capacity} ENERGY`
+          : `EMBER ${nearbyEmber.id} DEPLETED — ${nearbyEmber.cooldownRemaining.toFixed(0)} SEC COOLDOWN`
+        : `EMBER ${nearbyEmber.id} IN RANGE — ${nearbyEmber.capacity} CAP, +${nearbyEmber.collectionRate}/SEC — PRESS SPACE`;
+    }
+
+    if (chargingEmber) {
+      state.emberEffectTimer += deltaTime;
+      if (state.emberEffectTimer >= 0.3) {
+        state.emberEffectTimer %= 0.3;
+        addEnergyEffect(
+          "ember",
+          state.emberTransferSinceEffect,
+          chargingEmber.x,
+          chargingEmber.y,
+          player.x,
+          player.y,
+        );
+        state.emberTransferSinceEffect = 0;
+      }
+    } else {
+      state.emberEffectTimer = 0;
+      state.emberTransferSinceEffect = 0;
+    }
+
+    if (
+      energyChanged
+      || stateChanged
+      || state.nearbyEmberId !== previousNearbyEmberId
+      || state.chargingEmberId !== previousChargingEmberId
+    ) {
       updateEnergyHud();
     }
   }
@@ -672,7 +869,7 @@
     resetOperator();
     gameConsole.querySelector(".transfer-button").hidden = true;
     updateEnergyHud();
-    operatorStatus.textContent = "WASD / ARROWS MOVE · E BULKHEAD · SPACE ARRAY / CORE · R RESTART · ESC PAUSE";
+    operatorStatus.textContent = "WASD / ARROWS MOVE · E BULKHEAD · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
     gameConsole.querySelector(".puzzle-title").textContent = state.currentPuzzle.title.toUpperCase();
     gameConsole.querySelector(".next-level-button").hidden = true;
@@ -737,12 +934,20 @@
     THERMOPILE_ARRAYS.forEach((array) => {
       array.active = false;
     });
+    COOLING_EMBERS.forEach((ember) => {
+      ember.active = false;
+    });
     state.activeArrayId = null;
     state.nearbyArrayId = null;
     state.chargingArrayId = null;
+    state.activeEmberId = null;
+    state.nearbyEmberId = null;
+    state.chargingEmberId = null;
     state.energyEffectTimer = 0;
     state.arrayEffectTimer = 0;
     state.arrayTransferSinceEffect = 0;
+    state.emberEffectTimer = 0;
+    state.emberTransferSinceEffect = 0;
     state.energyEffects = [];
     updateEnergyHud();
   }
@@ -813,6 +1018,44 @@
   }
 
   function activateThermopile() {
+    const nearbyEmber = findNearbyCoolingEmber();
+    if (nearbyEmber) {
+      if (nearbyEmber.depleted || nearbyEmber.energy <= 0) {
+        operatorStatus.textContent = nearbyEmber.recharging
+          ? `EMBER ${nearbyEmber.id} RECHARGING — HARVEST AVAILABLE WHEN RESTORED`
+          : nearbyEmber.cooldownRemaining > 0
+            ? `EMBER ${nearbyEmber.id} DEPLETED — ${nearbyEmber.cooldownRemaining.toFixed(0)} SEC COOLDOWN`
+            : `EMBER ${nearbyEmber.id} DEPLETED — NO ENERGY REMAINS`;
+        updateEnergyHud();
+        return;
+      }
+
+      if (nearbyEmber.active) {
+        nearbyEmber.active = false;
+        state.activeEmberId = null;
+        state.chargingEmberId = null;
+        operatorStatus.textContent = `EMBER ${nearbyEmber.id} INACTIVE — PRESS SPACE TO REACTIVATE`;
+        playTone(300, 0.16);
+      } else {
+        THERMOPILE_ARRAYS.forEach((array) => {
+          array.active = false;
+        });
+        COOLING_EMBERS.forEach((ember) => {
+          ember.active = false;
+        });
+        state.activeArrayId = null;
+        state.chargingArrayId = null;
+        state.thermopileActive = false;
+        nearbyEmber.active = true;
+        state.activeEmberId = nearbyEmber.id;
+        state.chargingEmberId = null;
+        operatorStatus.textContent = `EMBER ${nearbyEmber.id} ACTIVE — WITHIN ${nearbyEmber.collectionRange} RANGE TO HARVEST`;
+        playTone(690, 0.18);
+      }
+      updateEnergyHud();
+      return;
+    }
+
     const nearbyArray = findNearbyThermopileArray();
     if (nearbyArray) {
       if (nearbyArray.energy <= 0) {
@@ -830,6 +1073,12 @@
         THERMOPILE_ARRAYS.forEach((array) => {
           array.active = false;
         });
+        COOLING_EMBERS.forEach((ember) => {
+          ember.active = false;
+        });
+        state.activeEmberId = null;
+        state.chargingEmberId = null;
+        state.thermopileActive = false;
         nearbyArray.active = true;
         state.activeArrayId = nearbyArray.id;
         state.chargingArrayId = null;
@@ -849,6 +1098,16 @@
     if (!state.thermopileActive && !spendEnergy(THERMOPILE_STARTUP_COST, "thermopile startup", "consume")) {
       return;
     }
+    THERMOPILE_ARRAYS.forEach((array) => {
+      array.active = false;
+    });
+    COOLING_EMBERS.forEach((ember) => {
+      ember.active = false;
+    });
+    state.activeArrayId = null;
+    state.chargingArrayId = null;
+    state.activeEmberId = null;
+    state.chargingEmberId = null;
     state.thermopileActive = !state.thermopileActive;
     updateEnergyHud();
     operatorStatus.textContent = state.thermopileActive
@@ -1539,6 +1798,134 @@
     });
   }
 
+  function drawCoolingEmbers() {
+    COOLING_EMBERS.forEach((ember, index) => {
+      const nearby = isGameActive()
+        && Math.hypot(state.player.x - ember.x, state.player.y - ember.y) <= ember.collectionRange;
+      const harvesting = state.chargingEmberId === ember.id;
+      const active = ember.active;
+      const depleted = ember.depleted;
+      const pulse = 0.85 + (Math.sin(state.elapsed * (active ? 9 : 2.8) + index * 2) + 1) * 0.11;
+      const emberColor = depleted ? "#765347" : ember.color || "#ff873f";
+      const reserve = Math.max(0, ember.energy / ember.capacity);
+
+      context.save();
+      context.translate(ember.x, ember.y);
+      context.fillStyle = "rgb(0 0 0 / 48%)";
+      context.beginPath();
+      context.ellipse(0, 11, 23, 5, 0, 0, Math.PI * 2);
+      context.fill();
+      roundedRect(-21, 5, 42, 8, 3, "#201d1b", "#62524a");
+      context.fillStyle = depleted ? "#57423b" : emberColor;
+      context.shadowColor = depleted ? "#7a5141" : emberColor;
+      context.shadowBlur = depleted ? 3 : active ? 21 : 10;
+      context.beginPath();
+      context.moveTo(-14, 5);
+      context.lineTo(-9, -3);
+      context.lineTo(-5, 2);
+      context.lineTo(0, -13 * (active ? pulse : 0.85));
+      context.lineTo(5, 2);
+      context.lineTo(10, -5);
+      context.lineTo(15, 5);
+      context.closePath();
+      context.fill();
+
+      if (!depleted) {
+        context.fillStyle = "#fff0bc";
+        context.shadowColor = "#ffd176";
+        context.shadowBlur = harvesting ? 20 : 10;
+        context.globalAlpha = active ? pulse : 0.78;
+        context.beginPath();
+        context.ellipse(0, 0, 3.2, 7 * pulse, 0, 0, Math.PI * 2);
+        context.fill();
+        context.globalAlpha = 1;
+      } else {
+        context.strokeStyle = "#9c6a51";
+        context.lineWidth = 1;
+        context.shadowBlur = 0;
+        context.beginPath();
+        context.moveTo(-6, -2);
+        context.lineTo(0, 3);
+        context.lineTo(6, -3);
+        context.stroke();
+      }
+
+      for (let particle = 0; particle < 5; particle += 1) {
+        const phase = state.elapsed * (active ? 2.3 : 0.7) + particle * 1.31 + index;
+        const particleX = Math.cos(phase) * (8 + particle * 2);
+        const particleY = -7 - ((state.elapsed * (active ? 18 : 6) + particle * 9 + index * 5) % 20);
+        context.globalAlpha = depleted ? 0.12 : (0.32 + (Math.sin(phase) + 1) * 0.24);
+        context.fillStyle = particle % 2 ? "#ffb46a" : "#fff0ba";
+        context.shadowColor = "#ff8a43";
+        context.shadowBlur = active ? 11 : 6;
+        context.beginPath();
+        context.arc(particleX, particleY, particle % 3 === 0 ? 1.5 : 1, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.globalAlpha = 1;
+
+      if (active) {
+        context.strokeStyle = harvesting ? "rgb(255 190 112 / 88%)" : "rgb(255 137 67 / 60%)";
+        context.lineWidth = 1.2;
+        context.shadowColor = "#ff9a4f";
+        context.shadowBlur = 12;
+        context.beginPath();
+        context.ellipse(0, 2, 25 + pulse * 3, 8, 0, 0, Math.PI * 2);
+        context.stroke();
+      }
+
+      context.shadowBlur = 0;
+      context.fillStyle = "#332822";
+      context.fillRect(-18, 17, 36, 3);
+      context.fillStyle = depleted ? "#735447" : "#ff9a54";
+      context.shadowColor = "#ff8746";
+      context.shadowBlur = depleted ? 0 : 6;
+      context.fillRect(-18, 17, 36 * reserve, 3);
+      context.restore();
+
+      const status = depleted
+        ? ember.recharging
+          ? `RECHARGING +${ember.rechargeRate}/S`
+          : ember.cooldownRemaining > 0
+            ? `COOLING ${ember.cooldownRemaining.toFixed(0)}S`
+            : "DEPLETED"
+        : harvesting
+          ? "HARVESTING"
+          : active
+            ? "ACTIVE"
+            : "INACTIVE";
+      const statusColor = depleted
+        ? ember.recharging ? "#d29a6c" : "#9b7769"
+        : harvesting ? "#ffd28c" : active ? "#ffb36b" : "#c2845f";
+
+      drawText(`${ember.id}  /  ${ember.name}`, ember.x, ember.y - 33, 6, "#d5b29a", {
+        weight: 700,
+        align: "center",
+        spacing: 0.4,
+      });
+      drawText(status, ember.x, ember.y - 24, 5.5, statusColor, {
+        weight: 700,
+        align: "center",
+        spacing: 0.55,
+      });
+      drawText(
+        `${Math.ceil(ember.energy)} / ${ember.capacity}U  ·  +${ember.collectionRate}/S  ·  RANGE ${ember.collectionRange}`,
+        ember.x,
+        ember.y + 28,
+        5,
+        "#9b8275",
+        { weight: 600, align: "center", spacing: 0.1 },
+      );
+      if (nearby && !active && !depleted) {
+        drawText("SPACE TO HARVEST", ember.x, ember.y + 37, 5, "#ffd39c", {
+          weight: 700,
+          align: "center",
+          spacing: 0.4,
+        });
+      }
+    });
+  }
+
   function drawOperator() {
     if (!isGameActive()) return;
 
@@ -1639,15 +2026,17 @@
       const alpha = Math.max(0, 1 - progress);
       const color = effect.type === "collect"
         ? "#6dfff0"
-        : effect.type === "array"
-          ? "#ffd27a"
-        : effect.type === "transfer"
-          ? "#ffd078"
-          : "#ff925c";
+        : effect.type === "ember"
+          ? "#ff9b50"
+          : effect.type === "array"
+            ? "#ffd27a"
+            : effect.type === "transfer"
+              ? "#ffd078"
+              : "#ff925c";
 
       context.save();
       context.globalAlpha = alpha;
-      if (effect.type === "array") {
+      if (effect.type === "array" || effect.type === "ember") {
         const midpointX = (effect.x + effect.targetX) / 2;
         const midpointY = (effect.y + effect.targetY) / 2 - 28;
         drawGlowLine(
@@ -1732,6 +2121,7 @@
     updateOperator(deltaTime);
     updateThermalEnergy(deltaTime);
     updateThermopileArrays(deltaTime);
+    updateCoolingEmbers(deltaTime);
     updateEnergyEffects(deltaTime);
   }
 
@@ -1750,6 +2140,7 @@
     drawBulkhead();
     drawThermalCell();
     drawThermopileArrays();
+    drawCoolingEmbers();
     drawOperator();
     drawEnergyEffects();
   }
