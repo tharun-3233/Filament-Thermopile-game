@@ -49,8 +49,21 @@ does not support audio or blocks startup, the game remains playable and reports
 the audio issue without interrupting the simulation.
 
 There is no failure/game-over state in the current levels. A future failure
-flow can dispatch `new Event("filament:gameover")` on `window` to play the
-provided descending game-over cue.
+condition can dispatch `new CustomEvent("filament:gameover", { detail: {
+reason: "Failure explanation" } })` on `window` to open the failure screen and
+play the descending game-over cue. Current missions remain recoverable, so
+ordinary energy depletion or anode overheating does not incorrectly end a run.
+
+## Game states and results
+
+The simulation moves between `main-menu`, `playing`, `paused`,
+`level-completed`, `game-completed`, and `game-over`. **Esc** pauses a running
+level and resumes from the pause screen; **R** restarts the current level while
+playing, paused, or on a result screen. Completing a sector saves its unlock
+before showing the result screen. Continue starts the next unlocked sector,
+returns to the menu after the finale, or retries after a failure. Restart Level
+replays the current sector, and Return to Menu opens the main menu without
+clearing saved progress.
 
 ## First level: The First Filament
 

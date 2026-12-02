@@ -129,7 +129,7 @@
             <p>Operator controls are suspended.</p>
             <div class="pause-actions">
               <button class="menu-button primary-button" type="button" data-pause-action="resume">
-                <span class="button-index">01</span><span>RESUME</span><span class="button-arrow">↗</span>
+                <span class="button-index">01</span><span>CONTINUE</span><span class="button-arrow">↗</span>
               </button>
               <button class="menu-button" type="button" data-pause-action="restart">
                 <span class="button-index">02</span><span>RESTART SECTOR</span><span class="button-arrow">↻</span>
@@ -139,6 +139,30 @@
               </button>
             </div>
             <p class="pause-hint">PRESS ESC TO RESUME</p>
+          </div>
+        </section>
+        <section id="result-overlay" class="result-overlay" data-result="victory" aria-label="Mission result" aria-live="polite" hidden>
+          <div class="result-card">
+            <div class="result-emblem" aria-hidden="true"><span></span><i></i></div>
+            <p id="result-eyebrow" class="menu-eyebrow"><span class="live-dot"></span> EXTRACTION CONFIRMED / SECTOR CLEAR</p>
+            <h2 id="result-title">MISSION <span>COMPLETE</span></h2>
+            <p id="result-copy" class="result-copy">Thermal systems stabilized. The next sector is now available.</p>
+            <div class="result-readout">
+              <span id="result-level-label">SECTOR 01 · THE FIRST FILAMENT</span>
+              <strong id="result-progress-label">NEXT SECTOR UNLOCKED</strong>
+            </div>
+            <div class="result-actions">
+              <button id="result-continue" class="menu-button primary-button" type="button" data-result-action="continue">
+                <span class="button-index">01</span><span>CONTINUE</span><span class="button-arrow">↗</span>
+              </button>
+              <button class="menu-button" type="button" data-result-action="restart">
+                <span class="button-index">02</span><span>RESTART LEVEL</span><span class="button-arrow">↻</span>
+              </button>
+              <button class="menu-button" type="button" data-result-action="menu">
+                <span class="button-index">03</span><span>RETURN TO MENU</span><span class="button-arrow">›</span>
+              </button>
+            </div>
+            <p class="pause-hint" data-result-hint>R · RESTART LEVEL &nbsp; / &nbsp; ESC · RESUME</p>
           </div>
         </section>
       </div>

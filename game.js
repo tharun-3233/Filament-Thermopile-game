@@ -9,6 +9,7 @@
   }
 
   const state = {
+    gameState: "main-menu",
     width: 0,
     height: 0,
     tileMap: null,
@@ -75,6 +76,14 @@
   const puzzleBoard = document.querySelector("#puzzle-board");
   const appStatus = document.querySelector("#app-status");
   const pauseOverlay = document.querySelector("#pause-overlay");
+  const resultOverlay = document.querySelector("#result-overlay");
+  const resultTitle = document.querySelector("#result-title");
+  const resultEyebrow = document.querySelector("#result-eyebrow");
+  const resultCopy = document.querySelector("#result-copy");
+  const resultLevelLabel = document.querySelector("#result-level-label");
+  const resultProgressLabel = document.querySelector("#result-progress-label");
+  const resultContinue = document.querySelector("#result-continue");
+  const resultHint = document.querySelector("[data-result-hint]");
   const operatorStatus = document.querySelector("#operator-status");
   const energyCurrent = document.querySelector("#energy-current");
   const energyMaximum = document.querySelector("#energy-maximum");
@@ -1779,6 +1788,8 @@
   function showMenuScreen(name) {
     menuOverlay.hidden = false;
     gameConsole.hidden = true;
+    resultOverlay.hidden = true;
+    state.gameState = "main-menu";
     state.paused = false;
     pauseOverlay.hidden = true;
     heldKeys.clear();
@@ -1972,6 +1983,58 @@
     gameConsole.hidden = visible;
   }
 
+  function showResultOverlay(result, reason = "") {
+    resultOverlay.dataset.result = result;
+    resultOverlay.hidden = false;
+    pauseOverlay.hidden = true;
+    const levelName = state.currentPuzzle?.title ?? "FILAMENT THERMOPILE";
+    resultLevelLabel.textContent = `SECTOR ${String(state.currentLevel).padStart(2, "0")} · ${levelName.toUpperCase()}`;
+    resultHint.textContent = "R · RESTART LEVEL";
+
+    if (result === "game-over") {
+      resultEyebrow.innerHTML = '<span class="result-alert-dot"></span> CONTAINMENT FAILURE / SIMULATION HALTED';
+      resultTitle.innerHTML = 'MISSION <span>FAILED</span>';
+      resultCopy.textContent = reason || "Thermal systems fell outside safe operating limits. Restart the level to try again.";
+      resultProgressLabel.textContent = "LEVEL PROGRESS RETAINED";
+      resultContinue.querySelector("span:nth-child(2)").textContent = "RESTART LEVEL";
+      resultHint.textContent = "R · RESTART LEVEL";
+      return;
+    }
+
+    if (result === "game-completed") {
+      resultEyebrow.innerHTML = '<span class="live-dot"></span> ALL SYSTEMS STABLE / FINAL EXTRACTION';
+      resultTitle.innerHTML = 'GAME <span>COMPLETE</span>';
+      resultCopy.textContent = "The Critical Glow is stabilized. Every sector is secure, and the laboratory is back online.";
+      resultProgressLabel.textContent = "ALL 3 SECTORS COMPLETE";
+      resultContinue.querySelector("span:nth-child(2)").textContent = "CONTINUE";
+      resultHint.textContent = "R · REPLAY FINAL LEVEL";
+      return;
+    }
+
+    resultEyebrow.innerHTML = '<span class="live-dot"></span> EXTRACTION CONFIRMED / SECTOR CLEAR';
+    resultTitle.innerHTML = 'MISSION <span>COMPLETE</span>';
+    resultCopy.textContent = `Thermal systems stabilized. ${state.currentLevel < LEVELS.length ? "The next sector is now available." : "All sectors are secure."}`;
+    resultProgressLabel.textContent = state.currentLevel < LEVELS.length
+      ? `SECTOR ${String(state.currentLevel + 1).padStart(2, "0")} UNLOCKED`
+      : "ALL SECTORS COMPLETE";
+    resultContinue.querySelector("span:nth-child(2)").textContent = "CONTINUE";
+  }
+
+  function triggerGameOver(reason = "") {
+    if (!isGameActive() || state.gameState === "game-over" || state.gameState === "level-completed"
+      || state.gameState === "game-completed") return;
+    state.gameState = "game-over";
+    state.paused = true;
+    state.player.velocityX = 0;
+    state.player.velocityY = 0;
+    state.player.walking = false;
+    heldKeys.clear();
+    showResultOverlay("game-over", reason);
+    operatorStatus.textContent = "MISSION FAILED — RESTART THIS LEVEL OR RETURN TO MENU";
+    updateMissionHud();
+    playSound("gameOver");
+  }
+
   function rotatePorts(cell) {
     const ports = cell.shape === "straight" ? ["N", "S"] : ["N", "E"];
     return ports.map((port) => DIRECTIONS[(DIRECTIONS.indexOf(port) + cell.rotation) % 4]);
@@ -2098,7 +2161,7 @@
   }
 
   function completeLevel() {
-    if (state.completed) return;
+    if (state.completed || state.gameState !== "playing") return;
     if (state.currentLevel === 3 && !state.levelThreeRouteComplete) {
       if (!traceRoute().complete) return;
       if (!spendEnergy(ROUTE_TRANSFER_COST, "critical core stabilization", "transfer")) {
@@ -2149,6 +2212,7 @@
     }
 
     state.completed = true;
+    state.gameState = state.currentLevel === LEVELS.length ? "game-completed" : "level-completed";
     gameConsole.querySelector(".transfer-button").hidden = true;
     gameConsole.querySelector(".puzzle-result").dataset.complete = "true";
     const completionMessage = state.currentLevel === 1
@@ -2188,6 +2252,7 @@
     }
     updateLevelButtons();
     gameConsole.querySelector(".next-level-button").hidden = nextLevel > LEVELS.length;
+    showResultOverlay(state.gameState);
     playSound("complete");
   }
 
@@ -2199,6 +2264,7 @@
     }
 
     state.currentLevel = levelNumber;
+    state.gameState = "playing";
     state.currentPuzzle = JSON.parse(JSON.stringify(LEVELS[levelNumber - 1]));
     applyLevelPlacements(levelNumber);
     state.player.maxEnergy = levelNumber === 3 ? 80 : 100;
@@ -2212,6 +2278,7 @@
     }
     state.completed = false;
     state.paused = false;
+    resultOverlay.hidden = true;
     pauseOverlay.hidden = true;
     heldKeys.clear();
     resetOperator();
@@ -2358,6 +2425,8 @@
 
   function restartCurrentLevel() {
     if (!state.currentPuzzle) return;
+    state.gameState = "playing";
+    resultOverlay.hidden = true;
     heldKeys.clear();
     if (state.currentLevel === 1) {
       state.player.energy = 36;
@@ -2563,7 +2632,9 @@
 
   function setPaused(paused) {
     if (!isGameActive()) return;
+    if (state.gameState !== "playing" && state.gameState !== "paused") return;
     state.paused = paused;
+    state.gameState = paused ? "paused" : "playing";
     pauseOverlay.hidden = !paused;
     if (paused) {
       heldKeys.clear();
@@ -2581,22 +2652,24 @@
 
     if (event.code === "Escape") {
       event.preventDefault();
-      setPaused(!state.paused);
+      if (state.gameState === "playing") setPaused(true);
+      else if (state.gameState === "paused") setPaused(false);
       return;
     }
 
-    if (state.completed && event.code !== "KeyR") return;
-    if (state.paused) return;
+    if (event.code === "KeyR") {
+      if (!event.repeat) restartCurrentLevel();
+      return;
+    }
+    if (state.gameState !== "playing") return;
 
-    const actionKeys = ["KeyE", "Space", "KeyR"];
+    const actionKeys = ["KeyE", "Space"];
     if (actionKeys.includes(event.code) && event.repeat) return;
 
     if (event.code === "KeyE") {
       interactWithNearbySystem();
     } else if (event.code === "Space") {
       activateThermopile();
-    } else if (event.code === "KeyR") {
-      restartCurrentLevel();
     } else if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].includes(event.code)) {
       heldKeys.add(event.code);
     }
@@ -4437,7 +4510,7 @@
       state.elapsed += deltaTime;
       state.missionHudTimer += deltaTime;
     }
-    if (state.completed) return;
+    if (state.gameState !== "playing") return;
     updateOperator(deltaTime);
     updateThermalEnergy(deltaTime);
     updateThermopileArrays(deltaTime);
@@ -4511,8 +4584,8 @@
 
   window.addEventListener("pointerdown", unlockAudioFromInteraction);
   window.addEventListener("keydown", unlockAudioFromInteraction);
-  window.addEventListener("filament:gameover", () => {
-    playSound("gameOver");
+  window.addEventListener("filament:gameover", (event) => {
+    triggerGameOver(typeof event.detail === "string" ? event.detail : event.detail?.reason ?? "");
   });
 
   gameConsole.addEventListener("click", (event) => {
@@ -4566,6 +4639,31 @@
         break;
       default:
         console.error(`Unknown pause menu action: ${target.dataset.pauseAction}`);
+    }
+  });
+
+  resultOverlay.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-result-action]");
+    if (!target) return;
+
+    switch (target.dataset.resultAction) {
+      case "continue":
+        if (state.gameState === "game-over") {
+          restartCurrentLevel();
+        } else if (state.currentLevel < LEVELS.length) {
+          startLevel(state.currentLevel + 1);
+        } else {
+          showMenuScreen("home");
+        }
+        break;
+      case "restart":
+        restartCurrentLevel();
+        break;
+      case "menu":
+        showMenuScreen("home");
+        break;
+      default:
+        console.error(`Unknown result action: ${target.dataset.resultAction}`);
     }
   });
 
