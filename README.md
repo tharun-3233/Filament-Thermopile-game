@@ -39,6 +39,9 @@ toggle controls synthesized interface and puzzle sounds.
 
 - **W / A / S / D** or **Arrow keys** — move the engineer with directional
   collision against room boundaries, the bulkhead, and lab consoles.
+- **Output HUD controls** — activate either output chute and shift supply in
+  10% increments; changing one chute automatically adjusts the other so their
+  combined allocation always remains 100%.
 - **E** — transfer the displayed energy cost to the nearest closed laboratory
   door, or manually close/reopen a nearby door.
 - **Space** — activate or deactivate a nearby cooling ember or tungsten array;
@@ -70,6 +73,24 @@ on an engineer standing in the doorway.
 
 The door panel, opening/closing animation, HUD status, and energy effects show
 when a door is sealed, moving, open, or drawing supply power.
+
+## Competing output chutes
+
+Output Chute A and Output Chute B share a single thermal feed. Their HUD
+allocation percentages always total 100%; use the **−10% / +10%** buttons to
+rebalance the split and **ACTIVATE** each chute to begin transferring energy
+from the engineer into its output meter. Each chute stores up to its listed
+24-unit requirement. Active chutes with at least 40% supply receive energy at
+8 units/sec multiplied by their allocation (for example, 50% receives
+4 units/sec). A chute below 40% is marked **UNDERPOWERED** and pauses charging;
+its unused share is not consumed. Rebalance to 40/60, 50/50, or 60/40 to charge
+both outputs. Deactivate or recharge at the thermal cell if the engineer runs
+low.
+
+The HUD shows each chute's stored energy, allocation, and state. Advanced
+second doors require both chutes active, balanced, and fully charged before
+their normal door energy cost can be transferred. Output charge and allocation
+reset when restarting or entering a sector.
 
 ## Tungsten thermopile arrays
 

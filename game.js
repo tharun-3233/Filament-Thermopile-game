@@ -29,6 +29,8 @@
     chargingEmberId: null,
     doors: [],
     nearbyDoorId: null,
+    outputChutes: [],
+    outputEffectTimer: 0,
     player: {
       x: 298,
       y: 458,
@@ -65,6 +67,8 @@
   const energyCollectionRate = document.querySelector("#energy-collection-rate");
   const energyConsumptionRate = document.querySelector("#energy-consumption-rate");
   const energySource = document.querySelector("#energy-source");
+  const outputBalanceStatus = document.querySelector("#output-balance-status");
+  const outputChuteCards = [...document.querySelectorAll("[data-output-chute]")];
   const progressStorageKey = "filamentThermopile.progress";
   const soundStorageKey = "filamentThermopile.sound";
   const DIRECTIONS = ["N", "E", "S", "W"];
@@ -141,6 +145,7 @@
         energyRequirement: 12,
         continuousEnergyRate: 2,
         closeDelay: 3,
+        requiresOutputBalance: true,
       },
     ],
     [
@@ -165,6 +170,7 @@
         energyRequirement: 16,
         continuousEnergyRate: 3,
         closeDelay: 3,
+        requiresOutputBalance: true,
       },
     ],
     [
@@ -189,9 +195,16 @@
         energyRequirement: 20,
         continuousEnergyRate: 4,
         closeDelay: 3.5,
+        requiresOutputBalance: true,
       },
     ],
   ];
+  const OUTPUT_CHUTE_LAYOUTS = [
+    { id: "A", name: "OUTPUT CHUTE A", energyRequirement: 24, allocation: 50, x: 470, y: 458 },
+    { id: "B", name: "OUTPUT CHUTE B", energyRequirement: 24, allocation: 50, x: 630, y: 458 },
+  ];
+  const OUTPUT_CHUTE_MINIMUM_ALLOCATION = 40;
+  const OUTPUT_CHUTE_TOTAL_RATE = 8;
   const THERMAL_CELL = { x: 390, y: 458, radius: 52 };
   const COOLING_EMBERS = [
     {
@@ -289,6 +302,159 @@
     }));
   }
 
+  function createOutputChutes() {
+    return OUTPUT_CHUTE_LAYOUTS.map((layout) => ({
+      ...layout,
+      energy: 0,
+      active: false,
+    }));
+  }
+
+  function hasBalancedOutputSupply() {
+    return state.outputChutes.every((chute) => (
+      chute.active
+      && chute.energy >= chute.energyRequirement
+      && chute.allocation >= OUTPUT_CHUTE_MINIMUM_ALLOCATION
+    ));
+  }
+
+  function getOutputLockReason() {
+    const underpowered = state.outputChutes.filter(
+      (chute) => chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION,
+    );
+    if (underpowered.length) {
+      return `${underpowered.map((chute) => `CHUTE ${chute.id}`).join(" + ")} UNDERPOWERED — MINIMUM 40% SUPPLY`;
+    }
+
+    const inactive = state.outputChutes.filter((chute) => !chute.active);
+    if (inactive.length) {
+      return `${inactive.map((chute) => `CHUTE ${chute.id}`).join(" + ")} OFFLINE — ACTIVATE BOTH OUTPUTS`;
+    }
+
+    const uncharged = state.outputChutes.filter((chute) => chute.energy < chute.energyRequirement);
+    if (uncharged.length) {
+      return `${uncharged.map((chute) => `CHUTE ${chute.id}`).join(" + ")} NEED ${uncharged.map(
+        (chute) => `${Math.ceil(chute.energyRequirement - chute.energy)} MORE ENERGY`,
+      ).join(" / ")}`;
+    }
+
+    return "";
+  }
+
+  function getDoorPrompt(door) {
+    if (door.state !== "closed") return `${door.id} ${door.state.toUpperCase()} — PRESS E`;
+    if (door.requiresOutputBalance && !hasBalancedOutputSupply()) {
+      return `${door.id} SEALED — ${getOutputLockReason()} · PRESS E`;
+    }
+    return `${door.id} SEALED — ${door.energyRequirement} ENERGY REQUIRED · PRESS E`;
+  }
+
+  function updateOutputHud() {
+    const underpowered = state.outputChutes.find(
+      (chute) => chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION,
+    );
+    outputBalanceStatus.textContent = underpowered
+      ? `CHUTE ${underpowered.id} UNDERPOWERED`
+      : "SUPPLY BALANCED · 40% MIN EACH";
+    outputBalanceStatus.classList.toggle("output-warning", Boolean(underpowered));
+
+    state.outputChutes.forEach((chute) => {
+      const card = outputChuteCards.find((element) => element.dataset.outputChute === chute.id);
+      if (!card) throw new Error(`Missing output chute HUD for chute ${chute.id}.`);
+      const meter = card.querySelector("[data-output-meter]");
+      const fill = card.querySelector("[data-output-fill]");
+      const energyValue = card.querySelector("[data-output-energy]");
+      const allocationValue = card.querySelector("[data-output-allocation]");
+      const stateLabel = card.querySelector("[data-output-state]");
+      const toggleButton = card.querySelector("[data-output-toggle]");
+      const isUnderpowered = chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION;
+      const isFull = chute.energy >= chute.energyRequirement;
+      const status = isUnderpowered
+        ? "UNDERPOWERED"
+        : isFull
+          ? chute.active ? "ACTIVE · CHARGED" : "CHARGED · STANDBY"
+          : chute.active
+            ? state.player.energy > 0 ? "ACTIVE · SUPPLYING" : "ACTIVE · NO FEED"
+            : "STANDBY";
+
+      meter.setAttribute("aria-valuenow", String(Math.floor(chute.energy)));
+      fill.style.width = `${(chute.energy / chute.energyRequirement) * 100}%`;
+      energyValue.textContent = `${Math.floor(chute.energy)} / ${chute.energyRequirement}`;
+      allocationValue.textContent = `${chute.allocation}%`;
+      stateLabel.textContent = status;
+      card.classList.toggle("output-underpowered", isUnderpowered);
+      card.classList.toggle("output-active", chute.active && !isUnderpowered);
+      toggleButton.textContent = chute.active ? "DEACTIVATE" : "ACTIVATE";
+      toggleButton.setAttribute("aria-pressed", String(chute.active));
+    });
+  }
+
+  function adjustOutputAllocation(chuteId, delta) {
+    const chute = state.outputChutes.find((output) => output.id === chuteId);
+    if (!chute || !Number.isInteger(delta) || Math.abs(delta) !== 10) {
+      throw new RangeError("Output allocation changes must adjust a chute by 10 percent.");
+    }
+    const otherChute = state.outputChutes.find((output) => output.id !== chuteId);
+    const nextAllocation = chute.allocation + delta;
+    if (nextAllocation < 0 || nextAllocation > 100) return;
+
+    chute.allocation = nextAllocation;
+    otherChute.allocation = 100 - nextAllocation;
+    updateOutputHud();
+    const underpowered = state.outputChutes.find(
+      (output) => output.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION,
+    );
+    operatorStatus.textContent = underpowered
+      ? `CHUTE ${underpowered.id} UNDERPOWERED AT ${underpowered.allocation}% — REBALANCE TO AT LEAST 40%`
+      : `OUTPUT SPLIT SET — CHUTE A ${state.outputChutes[0].allocation}% / CHUTE B ${state.outputChutes[1].allocation}%`;
+  }
+
+  function toggleOutputChute(chuteId) {
+    const chute = state.outputChutes.find((output) => output.id === chuteId);
+    if (!chute) throw new Error(`Unknown output chute: ${chuteId}`);
+    chute.active = !chute.active;
+    updateOutputHud();
+    operatorStatus.textContent = chute.active
+      ? `OUTPUT CHUTE ${chute.id} ACTIVE — ${chute.allocation}% ALLOCATION`
+      : `OUTPUT CHUTE ${chute.id} STANDBY`;
+    playTone(chute.active ? 700 : 320, 0.12);
+  }
+
+  function updateOutputChutes(deltaTime) {
+    if (!isGameActive() || state.paused) return;
+
+    let transferredTotal = 0;
+    state.outputChutes.forEach((chute) => {
+      if (!chute.active || chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION
+        || state.player.energy <= 0 || chute.energy >= chute.energyRequirement) return;
+
+      const transferred = Math.min(
+        state.player.energy,
+        chute.energyRequirement - chute.energy,
+        OUTPUT_CHUTE_TOTAL_RATE * (chute.allocation / 100) * deltaTime,
+      );
+      if (transferred <= 0) return;
+
+      chute.energy = Math.min(chute.energyRequirement, chute.energy + transferred);
+      state.player.energy = Math.max(0, state.player.energy - transferred);
+      transferredTotal += transferred;
+    });
+
+    if (transferredTotal > 0) {
+      state.outputEffectTimer += deltaTime;
+      if (state.outputEffectTimer >= 0.3) {
+        state.outputEffectTimer %= 0.3;
+        state.outputChutes.forEach((chute) => {
+          if (!chute.active || chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION
+            || chute.energy <= 0) return;
+          addEnergyEffect("transfer", transferredTotal * (chute.allocation / 100), chute.x, chute.y);
+        });
+      }
+      updateOutputHud();
+      updateEnergyHud();
+    }
+  }
+
   function findNearbyDoor() {
     const player = state.player;
     return state.doors
@@ -335,7 +501,7 @@
             door.closeTimer = 0;
             stateChanged = true;
             if (state.nearbyDoorId === door.id) {
-              operatorStatus.textContent = `${door.id} SEALED — ${door.energyRequirement} ENERGY REQUIRED`;
+              operatorStatus.textContent = getDoorPrompt(door);
             }
           }
         }
@@ -378,7 +544,7 @@
 
     if (nearbyDoor && nearbyDoor.id !== previousNearbyDoorId) {
       operatorStatus.textContent = nearbyDoor.state === "closed"
-        ? `${nearbyDoor.id} SEALED — ${nearbyDoor.energyRequirement} ENERGY REQUIRED · PRESS E`
+        ? getDoorPrompt(nearbyDoor)
         : nearbyDoor.continuousEnergyRate > 0 && nearbyDoor.state === "open"
           ? `${nearbyDoor.id} OPEN — SUPPLY ${nearbyDoor.continuousEnergyRate}/SEC · PRESS E`
           : `${nearbyDoor.id} ${nearbyDoor.state.toUpperCase()} — PRESS E`;
@@ -392,6 +558,12 @@
   function updateEnergyHud() {
     const player = state.player;
     const percentage = (player.energy / player.maxEnergy) * 100;
+    const outputConsumptionRate = state.outputChutes.reduce((total, chute) => (
+      chute.active && chute.allocation >= OUTPUT_CHUTE_MINIMUM_ALLOCATION
+        && chute.energy < chute.energyRequirement && player.energy > 0
+        ? total + OUTPUT_CHUTE_TOTAL_RATE * (chute.allocation / 100)
+        : total
+    ), 0);
     const activeArray = THERMOPILE_ARRAYS.find((array) => array.id === state.activeArrayId);
     const nearbyArray = THERMOPILE_ARRAYS.find((array) => array.id === state.nearbyArrayId);
     const activeEmber = COOLING_EMBERS.find((ember) => ember.id === state.activeEmberId);
@@ -416,7 +588,10 @@
       ? 0
       : displayedSource?.collectionRate ?? player.collectionRate;
     energyCollectionRate.textContent = `+${collectionRate}`;
-    energyConsumptionRate.textContent = `−${suppliedDoor?.continuousEnergyRate || (state.thermopileActive ? player.consumptionRate : 0)}`;
+    const totalConsumptionRate = (suppliedDoor?.continuousEnergyRate ?? 0)
+      + (state.thermopileActive ? player.consumptionRate : 0)
+      + outputConsumptionRate;
+    energyConsumptionRate.textContent = `−${totalConsumptionRate.toFixed(totalConsumptionRate % 1 ? 1 : 0)}`;
     let sourceLabel = state.charging
       ? "SOURCE: THERMAL CELL · COLLECTING"
       : "SOURCE: THERMAL CELL";
@@ -433,6 +608,7 @@
     if (state.chargingEmberId) sourceLabel = `SOURCE: ${state.chargingEmberId} · HARVESTING`;
     if (state.chargingArrayId) sourceLabel = `SOURCE: ${state.chargingArrayId} · CHARGING`;
     energySource.textContent = sourceLabel;
+    updateOutputHud();
   }
 
   function addEnergyEffect(
@@ -1058,7 +1234,7 @@
     resetOperator();
     gameConsole.querySelector(".transfer-button").hidden = true;
     updateEnergyHud();
-    operatorStatus.textContent = "WASD / ARROWS MOVE · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
+    operatorStatus.textContent = "WASD / ARROWS MOVE · BALANCE OUTPUTS IN HUD · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
     gameConsole.querySelector(".puzzle-title").textContent = state.currentPuzzle.title.toUpperCase();
     gameConsole.querySelector(".next-level-button").hidden = true;
@@ -1118,7 +1294,9 @@
     state.player.walking = false;
     state.player.stepPhase = 0;
     state.doors = createLevelDoors(state.currentLevel);
+    state.outputChutes = createOutputChutes();
     state.nearbyDoorId = null;
+    state.outputEffectTimer = 0;
     state.thermopileActive = false;
     state.charging = false;
     THERMOPILE_ARRAYS.forEach((array) => {
@@ -1139,6 +1317,7 @@
     state.emberEffectTimer = 0;
     state.emberTransferSinceEffect = 0;
     state.energyEffects = [];
+    updateOutputHud();
     updateEnergyHud();
   }
 
@@ -1191,6 +1370,10 @@
 
     if (door) {
       if (door.state === "closed") {
+        if (door.requiresOutputBalance && !hasBalancedOutputSupply()) {
+          operatorStatus.textContent = getOutputLockReason();
+          return;
+        }
         if (!spendEnergy(door.energyRequirement, `${door.id} door`, "consume")) return;
         door.state = "opening";
         door.animationProgress = 0;
@@ -1818,6 +2001,36 @@
     drawText("SIMULATION  00:0" + Math.floor(state.elapsed % 10), 1075, 599, 7, "#718f91", { align: "right", spacing: 1 });
   }
 
+  function drawOutputChutes() {
+    state.outputChutes.forEach((chute) => {
+      const color = chute.id === "A" ? "#ffae67" : "#68dce5";
+      const underpowered = chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION;
+      const indicatorColor = underpowered ? "#ff765f" : chute.active ? color : "#4e686b";
+      const x = chute.x - 39;
+      const y = chute.y - 20;
+
+      context.save();
+      roundedRect(x, y, 78, 40, 4, "#101c21", "#344d51");
+      context.shadowColor = indicatorColor;
+      context.shadowBlur = chute.active && !underpowered ? 10 : 4;
+      roundedRect(x + 5, y + 5, 5, 5, 2, indicatorColor, indicatorColor);
+      context.shadowBlur = 0;
+      drawText(`OUTPUT ${chute.id}`, chute.x, y + 11, 6, "#b8ceca", {
+        weight: 700,
+        align: "center",
+        spacing: 0.6,
+      });
+      roundedRect(x + 8, y + 19, 62, 5, 2, "#1c3035");
+      roundedRect(x + 8, y + 19, 62 * (chute.energy / chute.energyRequirement), 5, 2, color);
+      drawText(`${chute.allocation}% · ${Math.floor(chute.energy)}/${chute.energyRequirement}`, chute.x, y + 34, 6, indicatorColor, {
+        weight: 650,
+        align: "center",
+        spacing: 0.3,
+      });
+      context.restore();
+    });
+  }
+
   function drawDoors() {
     state.doors.forEach((door) => {
       const progress = door.animationProgress;
@@ -2393,6 +2606,7 @@
     updateThermalEnergy(deltaTime);
     updateThermopileArrays(deltaTime);
     updateCoolingEmbers(deltaTime);
+    updateOutputChutes(deltaTime);
     updateDoors(deltaTime);
     updateEnergyEffects(deltaTime);
   }
@@ -2409,6 +2623,7 @@
     drawEquipment();
     drawThermopile();
     drawReadouts();
+    drawOutputChutes();
     drawDoors();
     drawThermalCell();
     drawThermopileArrays();
@@ -2446,6 +2661,16 @@
   gameConsole.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target) return;
+
+    if (target.dataset.outputToggle) {
+      toggleOutputChute(target.dataset.outputToggle);
+      return;
+    }
+
+    if (target.dataset.outputAdjust) {
+      adjustOutputAllocation(target.dataset.outputAdjust, Number(target.dataset.outputDelta));
+      return;
+    }
 
     if (target.dataset.tile !== undefined && state.currentPuzzle && !state.completed) {
       const cell = state.currentPuzzle.cells[Number(target.dataset.tile)];
