@@ -32,6 +32,7 @@
     nearbyDoorId: null,
     outputChutes: [],
     outputEffectTimer: 0,
+    visualEffectsEnabled: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     anodeHudTimer: 0,
     levelTwoObjectiveTimer: 0,
     levelThreeObjectiveTimer: 0,
@@ -89,6 +90,8 @@
     W: [0, -1],
   };
   const OPPOSITE_DIRECTION = { N: "S", E: "W", S: "N", W: "E" };
+  const FILAMENT_PATH = [[-12, -9], [-7, -13], [-2, 0], [3, -13], [8, 0], [13, -9]];
+  const MAX_ENERGY_EFFECTS = 32;
   const LEVELS = [
     {
       title: "The First Filament",
@@ -388,6 +391,8 @@
       active: false,
     },
   ];
+  const FIRST_LEVEL_ARRAYS = THERMOPILE_ARRAYS.slice(0, 1);
+  const FIRST_LEVEL_EMBERS = COOLING_EMBERS.slice(0, 2);
   const THERMOPILE_STARTUP_COST = 12;
   const ROUTE_TRANSFER_COST = 10;
   const LEVEL_MAP_OBSTACLES = [
@@ -621,15 +626,16 @@
       state: "closed",
       animationProgress: 0,
       closeTimer: 0,
+      openingPulse: 0,
     }));
   }
 
   function getAvailableThermopileArrays() {
-    return state.currentLevel === 1 ? THERMOPILE_ARRAYS.slice(0, 1) : THERMOPILE_ARRAYS;
+    return state.currentLevel === 1 ? FIRST_LEVEL_ARRAYS : THERMOPILE_ARRAYS;
   }
 
   function getAvailableCoolingEmbers() {
-    return state.currentLevel === 1 ? COOLING_EMBERS.slice(0, 2) : COOLING_EMBERS;
+    return state.currentLevel === 1 ? FIRST_LEVEL_EMBERS : COOLING_EMBERS;
   }
 
   function setFirstLevelTutorialStage(stage) {
@@ -693,6 +699,7 @@
       },
       energy: 0,
       active: false,
+      activationPulse: 0,
     }));
   }
 
@@ -848,6 +855,7 @@
       return;
     }
     chute.active = !chute.active;
+    chute.activationPulse = 1;
     updateOutputHud();
     operatorStatus.textContent = chute.active
       ? `OUTPUT CHUTE ${chute.id} ACTIVE — ${chute.allocation}% ALLOCATION`
@@ -868,6 +876,7 @@
       if (!anode.overheated && chute.active
         && chute.allocation >= OUTPUT_CHUTE_MINIMUM_ALLOCATION
         && state.player.energy > 0 && chute.energy < chute.energyRequirement) {
+        const previousEnergy = chute.energy;
         transferred = Math.min(
           state.player.energy,
           chute.energyRequirement - chute.energy,
@@ -877,6 +886,9 @@
           chute.energy = Math.min(chute.energyRequirement, chute.energy + transferred);
           state.player.energy = Math.max(0, state.player.energy - transferred);
           transferredTotal += transferred;
+          if (previousEnergy < chute.energyRequirement && chute.energy >= chute.energyRequirement) {
+            chute.activationPulse = 1;
+          }
         }
       }
 
@@ -971,6 +983,7 @@
         door.animationProgress = Math.min(1, door.animationProgress + deltaTime / 0.65);
         if (door.animationProgress >= 1) {
           door.state = "open";
+          door.openingPulse = 1;
           stateChanged = true;
           if (state.nearbyDoorId === door.id) {
             operatorStatus.textContent = `${door.id} OPEN — ${door.name}`;
@@ -1303,7 +1316,6 @@
       missionAlert.classList.toggle("mission-alert--critical", alert.state === "critical");
     }
     if (missionAlertCopy.textContent !== alert.text) missionAlertCopy.textContent = alert.text;
-    updateOutputHud();
   }
 
   function addEnergyEffect(
@@ -1314,6 +1326,9 @@
     targetX = 550,
     targetY = 285,
   ) {
+    if (state.energyEffects.length >= MAX_ENERGY_EFFECTS) {
+      state.energyEffects.shift();
+    }
     state.energyEffects.push({
       type,
       amount,
@@ -1643,10 +1658,22 @@
 
   function updateEnergyEffects(deltaTime) {
     if (state.paused) return;
-    state.energyEffects.forEach((effect) => {
+    let activeEffects = 0;
+    for (let index = 0; index < state.energyEffects.length; index += 1) {
+      const effect = state.energyEffects[index];
       effect.age += deltaTime;
+      if (effect.age < 0.85) {
+        state.energyEffects[activeEffects] = effect;
+        activeEffects += 1;
+      }
+    }
+    state.energyEffects.length = activeEffects;
+    state.doors.forEach((door) => {
+      door.openingPulse = Math.max(0, door.openingPulse - deltaTime * 2.8);
     });
-    state.energyEffects = state.energyEffects.filter((effect) => effect.age < 0.85);
+    state.outputChutes.forEach((chute) => {
+      chute.activationPulse = Math.max(0, chute.activationPulse - deltaTime * 2.4);
+    });
   }
 
   function loadSavedSettings() {
@@ -2228,6 +2255,7 @@
         door.state = "opening";
         door.animationProgress = 0;
         door.closeTimer = 0;
+        door.openingPulse = 1;
         operatorStatus.textContent = `${door.id} UNLOCKED — ${door.energyRequirement} ENERGY TRANSFERRED · OPENING`;
         playTone(660, 0.16);
       } else if (door.state === "open") {
@@ -2241,6 +2269,7 @@
         playTone(340, 0.14);
       } else if (door.state === "closing") {
         door.state = "opening";
+        door.openingPulse = 1;
         door.closeTimer = 0;
         operatorStatus.textContent = `${door.id} REOPENING`;
         playTone(660, 0.14);
@@ -2892,20 +2921,22 @@
   }
 
   function drawThermalParticles() {
-    for (let index = 0; index < 34; index += 1) {
-      const speed = 5 + (index % 5) * 2;
-      const x = 35 + ((index * 97 + state.elapsed * speed) % 1030);
-      const y = 132 + ((index * 61 + Math.sin(state.elapsed * 0.7 + index) * 15) % 282);
-      const alpha = 0.22 + (Math.sin(state.elapsed * 2 + index * 1.7) + 1) * 0.2;
-      const color = index % 4 === 0 ? "#ff9a5c" : "#62dfe4";
-
+    const particleCount = state.visualEffectsEnabled ? 34 : 8;
+    for (let group = 0; group < 4; group += 1) {
+      const color = group === 0 ? "#ff9a5c" : "#62dfe4";
       context.save();
-      context.globalAlpha = alpha;
+      context.globalAlpha = 0.5;
       context.fillStyle = color;
       context.shadowColor = color;
       context.shadowBlur = 8;
       context.beginPath();
-      context.arc(x, y, index % 4 === 0 ? 1.7 : 1.2, 0, Math.PI * 2);
+      for (let index = group; index < particleCount; index += 4) {
+        const speed = 5 + (index % 5) * 2;
+        const x = 35 + ((index * 97 + state.elapsed * speed) % 1030);
+        const y = 132 + ((index * 61 + Math.sin(state.elapsed * 0.7 + index) * 15) % 282);
+        context.moveTo(x + (group === 0 ? 1.7 : 1.2), y);
+        context.arc(x, y, group === 0 ? 1.7 : 1.2, 0, Math.PI * 2);
+      }
       context.fill();
       context.restore();
     }
@@ -3375,6 +3406,18 @@
       const y = chute.y - 20;
 
       context.save();
+      if (chute.activationPulse > 0) {
+        const progress = 1 - chute.activationPulse;
+        context.globalAlpha = chute.activationPulse * 0.8;
+        context.strokeStyle = color;
+        context.lineWidth = 2 - progress;
+        context.shadowColor = color;
+        context.shadowBlur = 18;
+        context.beginPath();
+        context.arc(chute.x, chute.y, 13 + progress * 31, 0, Math.PI * 2);
+        context.stroke();
+        context.globalAlpha = 1;
+      }
       const glassTop = chute.y - 45;
       const glassHeight = 20;
       const glassFillHeight = glassHeight * Math.min(1, anode.temperature / anode.dangerLimit);
@@ -3414,6 +3457,20 @@
       });
       roundedRect(x + 8, y + 19, 62, 5, 2, "#1c3035");
       roundedRect(x + 8, y + 19, 62 * (chute.energy / chute.energyRequirement), 5, 2, color);
+      if (chute.active && !underpowered && !anode.overheated
+        && chute.energy < chute.energyRequirement && state.player.energy > 0) {
+        const flowPosition = (state.elapsed * 42 + (chute.id === "A" ? 0 : 31)) % 62;
+        context.globalAlpha = 0.5 + Math.sin(state.elapsed * 8) * 0.2;
+        context.strokeStyle = "#fff4d8";
+        context.shadowColor = color;
+        context.shadowBlur = 8;
+        context.lineWidth = 1.5;
+        context.beginPath();
+        context.moveTo(x + 8 + flowPosition, y + 17);
+        context.lineTo(x + 8 + flowPosition, y + 26);
+        context.stroke();
+        context.globalAlpha = 1;
+      }
       drawText(`${chute.allocation}% · ${Math.floor(chute.energy)}/${chute.energyRequirement}`, chute.x, y + 34, 6, indicatorColor, {
         weight: 650,
         align: "center",
@@ -3425,7 +3482,8 @@
 
   function drawDoors() {
     state.doors.forEach((door) => {
-      const progress = door.animationProgress;
+      const rawProgress = door.animationProgress;
+      const progress = rawProgress * rawProgress * (3 - 2 * rawProgress);
       const centerX = door.x + door.width / 2;
       const centerY = door.y + door.height / 2;
       const panelWidth = door.width / 2;
@@ -3502,6 +3560,19 @@
       context.fillRect(centerX - 1, door.y + 7, 2, 7);
       context.fillRect(centerX - 1, door.y + door.height - 14, 2, 7);
       context.shadowBlur = 0;
+      if (door.openingPulse > 0) {
+        context.globalAlpha = door.openingPulse * 0.75;
+        context.strokeStyle = "#fff0bc";
+        context.lineWidth = 1.5;
+        context.setLineDash([5, 4]);
+        context.lineDashOffset = -state.elapsed * 24;
+        context.beginPath();
+        context.moveTo(door.x + 3, centerY);
+        context.lineTo(door.x + door.width - 3, centerY);
+        context.stroke();
+        context.setLineDash([]);
+        context.globalAlpha = 1;
+      }
 
       const panelX = door.x < 550 ? door.x - 12 : door.x + door.width + 3;
       roundedRect(panelX, door.y + 61, 9, 29, 2, "#0b151a", "#425d63");
@@ -3564,6 +3635,27 @@
     context.ellipse(0, 0, 15, 5, 0, 0, Math.PI * 2);
     context.stroke();
     context.shadowBlur = 0;
+    if (doorOpen) {
+      const orbitCount = state.visualEffectsEnabled ? 4 : 2;
+      context.fillStyle = "#c5fff3";
+      context.shadowColor = color;
+      context.shadowBlur = 11;
+      for (let index = 0; index < orbitCount; index += 1) {
+        const angle = state.elapsed * (state.visualEffectsEnabled ? 1.4 : 0.25)
+          + index * Math.PI * 2 / orbitCount;
+        const orbitX = Math.cos(angle) * 20;
+        const orbitY = -18 + Math.sin(angle) * 13;
+        context.beginPath();
+        context.arc(orbitX, orbitY, index % 2 ? 1.5 : 2, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.shadowBlur = 0;
+      context.strokeStyle = "rgb(123 255 232 / 38%)";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.ellipse(0, -18, 12 + Math.sin(state.elapsed * 2) * 2, 16, 0, 0, Math.PI * 2);
+      context.stroke();
+    }
     roundedRect(-19, -36, 4, 33, 2, color);
     roundedRect(15, -36, 4, 33, 2, color);
     roundedRect(-18, -38, 36, 3, 1.5, color);
@@ -3681,17 +3773,33 @@
       context.shadowColor = "#fff0bc";
       context.shadowBlur = active ? filamentGlow : 4;
       context.beginPath();
-      context.moveTo(-12, -9);
-      context.lineTo(-7, -13);
-      context.lineTo(-2, 0);
-      context.lineTo(3, -13);
-      context.lineTo(8, 0);
-      context.lineTo(13, -9);
+      context.moveTo(FILAMENT_PATH[0][0], FILAMENT_PATH[0][1]);
+      for (let pointIndex = 1; pointIndex < FILAMENT_PATH.length; pointIndex += 1) {
+        context.lineTo(FILAMENT_PATH[pointIndex][0], FILAMENT_PATH[pointIndex][1]);
+      }
       context.stroke();
       context.globalAlpha = 1;
       context.shadowBlur = 0;
 
-      if (active) {
+      if (active && state.visualEffectsEnabled) {
+        const sparkProgress = (state.elapsed * 0.62 + index * 0.23) % 1;
+        const sparkSegment = Math.min(
+          FILAMENT_PATH.length - 2,
+          Math.floor(sparkProgress * (FILAMENT_PATH.length - 1)),
+        );
+        const segmentProgress = sparkProgress * (FILAMENT_PATH.length - 1) - sparkSegment;
+        const sparkX = FILAMENT_PATH[sparkSegment][0]
+          + (FILAMENT_PATH[sparkSegment + 1][0] - FILAMENT_PATH[sparkSegment][0]) * segmentProgress;
+        const sparkY = FILAMENT_PATH[sparkSegment][1]
+          + (FILAMENT_PATH[sparkSegment + 1][1] - FILAMENT_PATH[sparkSegment][1]) * segmentProgress;
+        context.fillStyle = "#fff8d8";
+        context.shadowColor = array.color;
+        context.shadowBlur = isCharging ? 17 : 11;
+        context.beginPath();
+        context.arc(sparkX, sparkY, isCharging ? 2.3 : 1.7, 0, Math.PI * 2);
+        context.fill();
+        context.shadowBlur = 0;
+
         context.strokeStyle = isCharging ? "rgb(255 218 143 / 84%)" : `${array.color}99`;
         context.lineWidth = 1.4;
         context.beginPath();
@@ -4070,9 +4178,32 @@
           2,
           16,
         );
+        context.save();
+        context.globalAlpha = alpha * 0.75;
+        context.strokeStyle = "#fff2c7";
+        context.lineWidth = 1;
+        context.shadowColor = color;
+        context.shadowBlur = 10;
+        context.setLineDash([6, 9]);
+        context.lineDashOffset = -state.elapsed * 34;
+        context.beginPath();
+        context.moveTo(effect.x, effect.y - 12);
+        context.quadraticCurveTo(
+          effect.x + 55,
+          effect.y - 70,
+          effect.targetX,
+          effect.targetY + 75,
+        );
+        context.stroke();
+        context.restore();
         const beamProgress = (progress * 1.8) % 1;
-        const particleX = effect.x + (effect.targetX - effect.x) * beamProgress;
-        const particleY = effect.y - 12 + (effect.targetY + 75 - (effect.y - 12)) * beamProgress;
+        const inverseProgress = 1 - beamProgress;
+        const particleX = inverseProgress * inverseProgress * effect.x
+          + 2 * inverseProgress * beamProgress * (effect.x + 55)
+          + beamProgress * beamProgress * effect.targetX;
+        const particleY = inverseProgress * inverseProgress * (effect.y - 12)
+          + 2 * inverseProgress * beamProgress * (effect.y - 70)
+          + beamProgress * beamProgress * (effect.targetY + 75);
         context.fillStyle = color;
         context.shadowColor = color;
         context.shadowBlur = 16;

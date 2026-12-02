@@ -95,6 +95,16 @@ the Filament Vault to recover energy while the outputs charge. Keep each chute
 at or below 4 units/sec to avoid overheating its anode; warning indicators
 appear at 70°C, before the 100°C shutdown threshold.
 
+## Animation and visual effects
+
+The Canvas uses the existing `requestAnimationFrame` loop and capped frame
+delta to animate ambient thermal motes, active tungsten filaments, ember
+sparks, eased door panels, chute flow, glass-anode alerts, portal orbits, and
+the engineer's walking cycle. Energy transfers and interactions use short-lived
+beam and pulse effects. Transient effects are capped and compacted in place so
+their update cost and memory use remain bounded; ambient motes are batched by
+color, and reduced-motion preferences lower nonessential particle activity.
+
 ## In-game HUD
 
 The mission console sits below the Canvas so it never obscures the laboratory
