@@ -95,6 +95,25 @@ the Filament Vault to recover energy while the outputs charge. Keep each chute
 at or below 4 units/sec to avoid overheating its anode; warning indicators
 appear at 70°C, before the 100°C shutdown threshold.
 
+## Tile maps and collision
+
+Each sector is described by a `LEVEL_MAP_LAYOUTS` entry in `game.js`: spawn,
+fixture coordinates, exit, and any sector-specific service-panel walls. The
+map builder turns those layouts into a 10-pixel tile grid over the 1100×618
+Canvas. Tiles distinguish floor, wall, animated door, cooling ember,
+thermopile, glass anode, output chute, thermal cell, and exit portal.
+
+The map is also the collision source. The engineer's full movement footprint
+is checked against every overlapped tile, room bounds, and the moving coolant
+hazard. Walls, closed or moving doors, thermopile arrays, glass anodes, and
+output chutes block movement; embers, the thermal cell, and the exit portal
+remain walkable. Door tiles become passable only when the door finishes
+opening. On sector creation and restart, fixture placement is checked against
+floor tiles and a footprint-aware route search verifies that spawn can reach
+the extraction portal with doors open. To expand a sector, add or adjust its
+layout entry and door definitions; invalid overlaps or disconnected exits
+report a specific initialization error.
+
 ## Thermal engineer controls
 
 - **W / A / S / D** or **Arrow keys** — move the engineer with directional

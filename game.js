@@ -11,6 +11,7 @@
   const state = {
     width: 0,
     height: 0,
+    tileMap: null,
     elapsed: 0,
     previousFrameTime: 0,
     currentLevel: 0,
@@ -128,6 +129,25 @@
   const PLAYER_HALF_HEIGHT = 12;
   const PLAYER_SPEED = 190;
   const ROOM_BOUNDS = { left: 47, right: 1053, top: 430, bottom: 592 };
+  const MAP_TILE_SIZE = 10;
+  const MAP_COLUMNS = Math.ceil(DESIGN_WIDTH / MAP_TILE_SIZE);
+  const MAP_ROWS = Math.ceil(DESIGN_HEIGHT / MAP_TILE_SIZE);
+  const MAP_TILE_TYPES = Object.freeze({
+    FLOOR: "floor",
+    WALL: "wall",
+    DOOR: "door",
+    COOLING_EMBER: "cooling-ember",
+    THERMOPILE: "thermopile",
+    GLASS_ANODE: "glass-anode",
+    OUTPUT_CHUTE: "output-chute",
+    EXIT_PORTAL: "exit-portal",
+    THERMAL_CELL: "thermal-cell",
+  });
+  const SOLID_MAP_TILE_TYPES = new Set([
+    MAP_TILE_TYPES.THERMOPILE,
+    MAP_TILE_TYPES.GLASS_ANODE,
+    MAP_TILE_TYPES.OUTPUT_CHUTE,
+  ]);
   const DOOR_LAYOUTS = [
     [
       {
@@ -366,10 +386,36 @@
   ];
   const THERMOPILE_STARTUP_COST = 12;
   const ROUTE_TRANSFER_COST = 10;
-  const FLOOR_OBSTACLES = [
+  const LEVEL_MAP_OBSTACLES = [
     { x: 22, y: 474, width: 260, height: 85 },
     { x: 414, y: 500, width: 272, height: 59 },
     { x: 818, y: 474, width: 260, height: 85 },
+  ];
+  const LEVEL_MAP_LAYOUTS = [
+    {
+      spawn: { x: 320, y: 458 },
+      arrays: [{ x: 210, y: 448 }, { x: 740, y: 448 }, { x: 940, y: 448 }],
+      embers: [{ x: 110, y: 449 }, { x: 760, y: 449 }, { x: 1000, y: 449 }],
+      thermalCell: { x: 390, y: 458 },
+      portal: { x: 930, y: 458 },
+      obstacles: [],
+    },
+    {
+      spawn: { x: 90, y: 458 },
+      arrays: [{ x: 300, y: 480 }, { x: 440, y: 448 }, { x: 760, y: 448 }],
+      embers: [{ x: 175, y: 449 }, { x: 700, y: 530 }, { x: 900, y: 449 }],
+      thermalCell: { x: 545, y: 480 },
+      portal: { x: 1000, y: 458 },
+      obstacles: LEVEL_MAP_OBSTACLES,
+    },
+    {
+      spawn: { x: 90, y: 458 },
+      arrays: [{ x: 375, y: 448 }, { x: 545, y: 448 }, { x: 740, y: 448 }],
+      embers: [{ x: 220, y: 449 }, { x: 350, y: 449 }, { x: 900, y: 449 }],
+      thermalCell: { x: 420, y: 458 },
+      portal: { x: 1000, y: 458 },
+      obstacles: LEVEL_MAP_OBSTACLES,
+    },
   ];
   const heldKeys = new Set();
 
@@ -378,24 +424,191 @@
   }
 
   function applyLevelPlacements(levelNumber) {
-    const levelTwo = levelNumber === 2;
-    const levelThree = levelNumber === 3;
-    const emberPositions = levelTwo
-      ? [175, 735, 960]
-      : levelThree ? [220, 350, 920] : [110, 830, 1000];
-    const arrayPositions = levelTwo
-      ? [250, 440, 950]
-      : levelThree ? [145, 545, 740] : [210, 740, 940];
+    const layout = LEVEL_MAP_LAYOUTS[levelNumber - 1];
     COOLING_EMBERS.forEach((ember, index) => {
-      ember.x = emberPositions[index];
-      ember.y = 449;
+      ember.x = layout.embers[index].x;
+      ember.y = layout.embers[index].y;
     });
     THERMOPILE_ARRAYS.forEach((array, index) => {
-      array.x = arrayPositions[index];
-      array.y = 448;
+      array.x = layout.arrays[index].x;
+      array.y = layout.arrays[index].y;
     });
-    THERMAL_CELL.x = levelTwo ? 470 : levelThree ? 420 : 390;
-    EXTRACTION_PORTAL.x = levelNumber >= 2 ? 1000 : 930;
+    THERMAL_CELL.x = layout.thermalCell.x;
+    THERMAL_CELL.y = layout.thermalCell.y;
+    EXTRACTION_PORTAL.x = layout.portal.x;
+    EXTRACTION_PORTAL.y = layout.portal.y;
+  }
+
+  function getMapTileCoordinates(x, y) {
+    return {
+      column: Math.floor(x / MAP_TILE_SIZE),
+      row: Math.floor(y / MAP_TILE_SIZE),
+    };
+  }
+
+  function getMapTile(map, column, row) {
+    if (column < 0 || column >= map.columns || row < 0 || row >= map.rows) return null;
+    return map.tiles[row * map.columns + column];
+  }
+
+  function setMapTileType(map, column, row, type, id = null) {
+    const tile = getMapTile(map, column, row);
+    if (!tile) return;
+    tile.type = type;
+    tile.id = id;
+  }
+
+  function stampMapRect(map, rect, type, { overwrite = false } = {}) {
+    const firstColumn = Math.floor(rect.x / MAP_TILE_SIZE);
+    const lastColumn = Math.ceil((rect.x + rect.width) / MAP_TILE_SIZE) - 1;
+    const firstRow = Math.floor(rect.y / MAP_TILE_SIZE);
+    const lastRow = Math.ceil((rect.y + rect.height) / MAP_TILE_SIZE) - 1;
+
+    for (let row = firstRow; row <= lastRow; row += 1) {
+      for (let column = firstColumn; column <= lastColumn; column += 1) {
+        const tile = getMapTile(map, column, row);
+        if (!tile) continue;
+        if (!overwrite && tile.type !== MAP_TILE_TYPES.FLOOR) {
+          throw new Error(`Sector ${state.currentLevel} map overlap at tile ${column},${row}.`);
+        }
+        setMapTileType(map, column, row, type);
+      }
+    }
+  }
+
+  function stampMapFixture(map, type, id, x, y) {
+    const { column, row } = getMapTileCoordinates(x, y);
+    const tile = getMapTile(map, column, row);
+    if (!tile || tile.type !== MAP_TILE_TYPES.FLOOR) {
+      throw new Error(`Sector ${state.currentLevel} fixture ${id} is outside free floor at ${x},${y}.`);
+    }
+    setMapTileType(map, column, row, type, id);
+  }
+
+  function isMapTileWalkable(tile, doorsOpen = false) {
+    if (!tile || tile.type === MAP_TILE_TYPES.WALL || SOLID_MAP_TILE_TYPES.has(tile.type)) return false;
+    if (tile.type !== MAP_TILE_TYPES.DOOR) return true;
+    return doorsOpen || state.doors.some((door) => door.id === tile.id && door.state === "open");
+  }
+
+  function isMapPositionWalkable(map, x, y, doorsOpen = false) {
+    if (x - PLAYER_HALF_WIDTH < ROOM_BOUNDS.left
+      || x + PLAYER_HALF_WIDTH > ROOM_BOUNDS.right
+      || y - PLAYER_HALF_HEIGHT < ROOM_BOUNDS.top
+      || y + PLAYER_HALF_HEIGHT > ROOM_BOUNDS.bottom) {
+      return false;
+    }
+
+    const firstColumn = Math.floor((x - PLAYER_HALF_WIDTH) / MAP_TILE_SIZE);
+    const lastColumn = Math.ceil((x + PLAYER_HALF_WIDTH) / MAP_TILE_SIZE) - 1;
+    const firstRow = Math.floor((y - PLAYER_HALF_HEIGHT) / MAP_TILE_SIZE);
+    const lastRow = Math.ceil((y + PLAYER_HALF_HEIGHT) / MAP_TILE_SIZE) - 1;
+    for (let row = firstRow; row <= lastRow; row += 1) {
+      for (let column = firstColumn; column <= lastColumn; column += 1) {
+        if (!isMapTileWalkable(getMapTile(map, column, row), doorsOpen)) return false;
+      }
+    }
+    return true;
+  }
+
+  function hasTilePath(map, start, destination) {
+    const startPoint = { x: start.x, y: start.y };
+    const destinationPoint = { x: destination.x, y: destination.y };
+    const spawnWalkable = isMapPositionWalkable(map, startPoint.x, startPoint.y, true);
+    const exitWalkable = isMapPositionWalkable(map, destinationPoint.x, destinationPoint.y, true);
+    if (!spawnWalkable || !exitWalkable) {
+      map.lastPathFailure = !spawnWalkable ? "spawn is blocked" : "extraction is blocked";
+      return false;
+    }
+    const queue = [startPoint];
+    const visited = new Set([`${startPoint.x},${startPoint.y}`]);
+    const directions = [
+      [MAP_TILE_SIZE / 2, 0],
+      [-MAP_TILE_SIZE / 2, 0],
+      [0, MAP_TILE_SIZE / 2],
+      [0, -MAP_TILE_SIZE / 2],
+    ];
+
+    for (let index = 0; index < queue.length; index += 1) {
+      const current = queue[index];
+      if (current.x === destinationPoint.x && current.y === destinationPoint.y) return true;
+
+      directions.forEach(([xStep, yStep]) => {
+        const x = current.x + xStep;
+        const y = current.y + yStep;
+        const key = `${x},${y}`;
+        if (visited.has(key) || !isMapPositionWalkable(map, x, y, true)) return;
+        visited.add(key);
+        queue.push({ x, y });
+      });
+    }
+    map.lastPathSearchSize = visited.size;
+    map.lastPathFailure = `${visited.size} positions checked`;
+    return false;
+  }
+
+  function buildLevelMap() {
+    const map = {
+      columns: MAP_COLUMNS,
+      rows: MAP_ROWS,
+      tileSize: MAP_TILE_SIZE,
+      tiles: Array.from({ length: MAP_COLUMNS * MAP_ROWS }, () => ({
+        type: MAP_TILE_TYPES.WALL,
+        id: null,
+      })),
+    };
+
+    for (let row = 0; row < map.rows; row += 1) {
+      for (let column = 0; column < map.columns; column += 1) {
+        const centerX = (column + 0.5) * MAP_TILE_SIZE;
+        const centerY = (row + 0.5) * MAP_TILE_SIZE;
+        if (centerX > ROOM_BOUNDS.left && centerX < ROOM_BOUNDS.right
+          && centerY >= ROOM_BOUNDS.top && centerY < ROOM_BOUNDS.bottom) {
+          setMapTileType(map, column, row, MAP_TILE_TYPES.FLOOR);
+        }
+      }
+    }
+
+    if (state.currentLevel > 1) {
+      LEVEL_MAP_LAYOUTS[state.currentLevel - 1].obstacles.forEach((obstacle) => {
+        stampMapRect(map, obstacle, MAP_TILE_TYPES.WALL, { overwrite: true });
+      });
+    }
+
+    state.doors.forEach((door) => {
+      stampMapRect(map, door, MAP_TILE_TYPES.DOOR, { overwrite: true });
+      const firstColumn = Math.floor(door.x / MAP_TILE_SIZE);
+      const lastColumn = Math.ceil((door.x + door.width) / MAP_TILE_SIZE) - 1;
+      const firstRow = Math.floor(door.y / MAP_TILE_SIZE);
+      const lastRow = Math.ceil((door.y + door.height) / MAP_TILE_SIZE) - 1;
+      for (let row = firstRow; row <= lastRow; row += 1) {
+        for (let column = firstColumn; column <= lastColumn; column += 1) {
+          const tile = getMapTile(map, column, row);
+          if (tile) tile.id = door.id;
+        }
+      }
+    });
+
+    getAvailableThermopileArrays().forEach((array) => {
+      stampMapFixture(map, MAP_TILE_TYPES.THERMOPILE, array.id, array.x, array.y);
+    });
+    getAvailableCoolingEmbers().forEach((ember) => {
+      stampMapFixture(map, MAP_TILE_TYPES.COOLING_EMBER, ember.id, ember.x, ember.y);
+    });
+    if (state.currentLevel > 1) {
+      state.outputChutes.forEach((chute) => {
+        stampMapFixture(map, MAP_TILE_TYPES.OUTPUT_CHUTE, `OUTPUT-${chute.id}`, chute.x, chute.y);
+        stampMapFixture(map, MAP_TILE_TYPES.GLASS_ANODE, chute.anode.id, chute.x, 430);
+      });
+    }
+    stampMapFixture(map, MAP_TILE_TYPES.THERMAL_CELL, "THERMAL-CELL", THERMAL_CELL.x, THERMAL_CELL.y);
+    stampMapFixture(map, MAP_TILE_TYPES.EXIT_PORTAL, "EXIT-PORTAL", EXTRACTION_PORTAL.x, EXTRACTION_PORTAL.y);
+
+    const spawn = LEVEL_MAP_LAYOUTS[state.currentLevel - 1].spawn;
+    if (!hasTilePath(map, spawn, EXTRACTION_PORTAL)) {
+      throw new Error(`Sector ${state.currentLevel} map has no walkable route from spawn to extraction (${map.lastPathFailure}).`);
+    }
+    return map;
   }
 
   function createLevelDoors(levelNumber) {
@@ -1851,8 +2064,9 @@
   }
 
   function resetOperator() {
-    state.player.x = state.currentLevel === 1 ? 320 : state.currentLevel === 2 ? 90 : state.currentLevel === 3 ? 90 : 298;
-    state.player.y = 458;
+    const levelLayout = LEVEL_MAP_LAYOUTS[state.currentLevel - 1];
+    state.player.x = levelLayout.spawn.x;
+    state.player.y = levelLayout.spawn.y;
     state.player.velocityX = 0;
     state.player.velocityY = 0;
     state.player.facingX = 1;
@@ -1861,6 +2075,7 @@
     state.player.stepPhase = 0;
     state.doors = createLevelDoors(state.currentLevel);
     state.outputChutes = createOutputChutes();
+    state.tileMap = buildLevelMap();
     state.nearbyDoorId = null;
     state.outputEffectTimer = 0;
     state.anodeHudTimer = 0;
@@ -1929,38 +2144,8 @@
     return Boolean(state.currentPuzzle) && !gameConsole.hidden;
   }
 
-  function overlapsRect(x, y, rect, paddingX = PLAYER_HALF_WIDTH, paddingY = PLAYER_HALF_HEIGHT) {
-    return (
-      x + paddingX > rect.x
-      && x - paddingX < rect.x + rect.width
-      && y + paddingY > rect.y
-      && y - paddingY < rect.y + rect.height
-    );
-  }
-
   function isPositionBlocked(x, y) {
-    if (state.currentLevel === 1) {
-      if (x - PLAYER_HALF_WIDTH < ROOM_BOUNDS.left
-        || x + PLAYER_HALF_WIDTH > ROOM_BOUNDS.right
-        || y - PLAYER_HALF_HEIGHT < ROOM_BOUNDS.top
-        || y + PLAYER_HALF_HEIGHT > 488) {
-        return true;
-      }
-
-      return state.doors.some((door) => door.state !== "open" && overlapsRect(x, y, door));
-    }
-
-    if (
-      x - PLAYER_HALF_WIDTH < ROOM_BOUNDS.left
-      || x + PLAYER_HALF_WIDTH > ROOM_BOUNDS.right
-      || y - PLAYER_HALF_HEIGHT < ROOM_BOUNDS.top
-      || y + PLAYER_HALF_HEIGHT > ROOM_BOUNDS.bottom
-    ) {
-      return true;
-    }
-
-    if (state.doors.some((door) => door.state !== "open" && overlapsRect(x, y, door))) return true;
-    if (FLOOR_OBSTACLES.some((obstacle) => overlapsRect(x, y, obstacle))) return true;
+    if (!state.tileMap || !isMapPositionWalkable(state.tileMap, x, y)) return true;
     if (state.currentLevel === 2) {
       const hazard = getLevelTwoHazardPosition();
       return Math.hypot(x - hazard.x, y - hazard.y)
