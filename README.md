@@ -39,7 +39,8 @@ toggle controls synthesized interface and puzzle sounds.
 
 - **W / A / S / D** or **Arrow keys** — move the engineer with directional
   collision against room boundaries, the bulkhead, and lab consoles.
-- **E** — open or close the nearby bulkhead.
+- **E** — transfer the displayed energy cost to the nearest closed laboratory
+  door, or manually close/reopen a nearby door.
 - **Space** — activate or deactivate a nearby cooling ember or tungsten array;
   when neither is in range, activate or deactivate the central thermopile core.
 - **R** — restart the current sector and reset the engineer.
@@ -47,6 +48,28 @@ toggle controls synthesized interface and puzzle sounds.
 
 The engineer's movement, footsteps, and idle animation are drawn in the Canvas
 lab. The pause panel also offers resume, restart, and return-to-menu actions.
+
+## Auxiliary laboratory doors
+
+Each sector has two powered doors. Approach a door's illuminated access panel
+and press **E** to transfer its displayed energy requirement and start its
+opening animation. Doors block movement until fully open; open doors allow
+passage. Press **E** near an open door to close it, unless the engineer is in
+the doorway. Door state resets when restarting a sector.
+
+The second door in each sector is an advanced airlock. It draws energy from
+the engineer while the engineer remains within supply range. If the supply
+stops, the airlock waits for its listed delay before closing; it will not close
+on an engineer standing in the doorway.
+
+| Sector | First door | Advanced door | Continuous draw | Close delay |
+| --- | ---: | ---: | ---: | ---: |
+| First Ignition | 8 units | 12 units | 2 units/sec | 3 sec |
+| Cryo Crossing | 10 units | 16 units | 3 units/sec | 3 sec |
+| Core Cascade | 12 units | 20 units | 4 units/sec | 3.5 sec |
+
+The door panel, opening/closing animation, HUD status, and energy effects show
+when a door is sealed, moving, open, or drawing supply power.
 
 ## Tungsten thermopile arrays
 
@@ -87,9 +110,10 @@ recharge timers persist through sector restarts for the current page session.
 
 The engineer starts each browser session with **60 / 100 energy units**.
 Standing at the glowing thermal cell in the lab collects energy at **24 units
-per second**, up to capacity. Opening the bulkhead costs **8 units**; starting
-the thermopile costs **12 units**, then it consumes **3 units per second** while
-active. Completing an aligned conduit route transfers **10 units** to the core.
+per second**, up to capacity. Door transfer requirements vary by sector as
+listed above. Starting the thermopile costs **12 units**, then it consumes
+**3 units per second** while active. Completing an aligned conduit route
+transfers **10 units** to the core.
 If the engineer cannot afford a transfer yet, recharge at the thermal cell and
 use the transfer control when the route is aligned. Energy never goes below
 zero or above capacity.

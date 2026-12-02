@@ -27,6 +27,8 @@
     activeEmberId: null,
     nearbyEmberId: null,
     chargingEmberId: null,
+    doors: [],
+    nearbyDoorId: null,
     player: {
       x: 298,
       y: 458,
@@ -41,7 +43,6 @@
       walking: false,
       stepPhase: 0,
     },
-    doorOpen: false,
     charging: false,
     energyEffects: [],
     energyEffectTimer: 0,
@@ -117,7 +118,80 @@
   const PLAYER_HALF_HEIGHT = 12;
   const PLAYER_SPEED = 190;
   const ROOM_BOUNDS = { left: 47, right: 1053, top: 430, bottom: 592 };
-  const BULKHEAD = { x: 310, y: 430, width: 36, height: 150 };
+  const DOOR_LAYOUTS = [
+    [
+      {
+        id: "D-01",
+        name: "AUXILIARY BULKHEAD",
+        x: 310,
+        y: 430,
+        width: 36,
+        height: 150,
+        energyRequirement: 8,
+        continuousEnergyRate: 0,
+        closeDelay: 0,
+      },
+      {
+        id: "D-02",
+        name: "TUNGSTEN ACCESS",
+        x: 780,
+        y: 430,
+        width: 30,
+        height: 150,
+        energyRequirement: 12,
+        continuousEnergyRate: 2,
+        closeDelay: 3,
+      },
+    ],
+    [
+      {
+        id: "D-01",
+        name: "AUXILIARY BULKHEAD",
+        x: 310,
+        y: 430,
+        width: 36,
+        height: 150,
+        energyRequirement: 10,
+        continuousEnergyRate: 0,
+        closeDelay: 0,
+      },
+      {
+        id: "D-02",
+        name: "CRYO AIRLOCK",
+        x: 780,
+        y: 430,
+        width: 30,
+        height: 150,
+        energyRequirement: 16,
+        continuousEnergyRate: 3,
+        closeDelay: 3,
+      },
+    ],
+    [
+      {
+        id: "D-01",
+        name: "AUXILIARY BULKHEAD",
+        x: 310,
+        y: 430,
+        width: 36,
+        height: 150,
+        energyRequirement: 12,
+        continuousEnergyRate: 0,
+        closeDelay: 0,
+      },
+      {
+        id: "D-02",
+        name: "FURNACE AIRLOCK",
+        x: 780,
+        y: 430,
+        width: 30,
+        height: 150,
+        energyRequirement: 20,
+        continuousEnergyRate: 4,
+        closeDelay: 3.5,
+      },
+    ],
+  ];
   const THERMAL_CELL = { x: 390, y: 458, radius: 52 };
   const COOLING_EMBERS = [
     {
@@ -193,7 +267,6 @@
       active: false,
     },
   ];
-  const BULKHEAD_OPEN_COST = 8;
   const THERMOPILE_STARTUP_COST = 12;
   const ROUTE_TRANSFER_COST = 10;
   const FLOOR_OBSTACLES = [
@@ -207,6 +280,115 @@
     appStatus.textContent = message;
   }
 
+  function createLevelDoors(levelNumber) {
+    return DOOR_LAYOUTS[levelNumber - 1].map((layout) => ({
+      ...layout,
+      state: "closed",
+      animationProgress: 0,
+      closeTimer: 0,
+    }));
+  }
+
+  function findNearbyDoor() {
+    const player = state.player;
+    return state.doors
+      .map((door) => {
+        const nearestX = Math.max(door.x, Math.min(player.x, door.x + door.width));
+        const nearestY = Math.max(door.y, Math.min(player.y, door.y + door.height));
+        return { door, distance: Math.hypot(player.x - nearestX, player.y - nearestY) };
+      })
+      .filter(({ distance }) => distance <= 64)
+      .sort((first, second) => first.distance - second.distance)[0]?.door ?? null;
+  }
+
+  function isPlayerInsideDoor(door) {
+    return overlapsRect(state.player.x, state.player.y, door);
+  }
+
+  function updateDoors(deltaTime) {
+    if (!isGameActive() || state.paused) return;
+
+    const previousNearbyDoorId = state.nearbyDoorId;
+    const nearbyDoor = findNearbyDoor();
+    state.nearbyDoorId = nearbyDoor?.id ?? null;
+    let energyChanged = false;
+    let stateChanged = false;
+
+    state.doors.forEach((door) => {
+      if (door.state === "opening") {
+        door.animationProgress = Math.min(1, door.animationProgress + deltaTime / 0.65);
+        if (door.animationProgress >= 1) {
+          door.state = "open";
+          stateChanged = true;
+          if (state.nearbyDoorId === door.id) {
+            operatorStatus.textContent = `${door.id} OPEN — ${door.name}`;
+          }
+        }
+      } else if (door.state === "closing") {
+        if (isPlayerInsideDoor(door)) {
+          door.animationProgress = 1;
+          door.state = "open";
+        } else {
+          door.animationProgress = Math.max(0, door.animationProgress - deltaTime / 0.65);
+          if (door.animationProgress <= 0) {
+            door.state = "closed";
+            door.closeTimer = 0;
+            stateChanged = true;
+            if (state.nearbyDoorId === door.id) {
+              operatorStatus.textContent = `${door.id} SEALED — ${door.energyRequirement} ENERGY REQUIRED`;
+            }
+          }
+        }
+      } else if (door.state === "open" && door.continuousEnergyRate > 0) {
+        const supplyConnected = Math.hypot(
+          state.player.x - (door.x + door.width / 2),
+          state.player.y - (door.y + door.height / 2),
+        ) <= 76 && state.player.energy > 0;
+
+        if (supplyConnected) {
+          const consumed = Math.min(state.player.energy, door.continuousEnergyRate * deltaTime);
+          if (consumed > 0) {
+            state.player.energy = Math.max(0, state.player.energy - consumed);
+            energyChanged = true;
+            door.closeTimer = 0;
+            if (state.nearbyDoorId === door.id) {
+              state.energyEffectTimer += deltaTime;
+              if (state.energyEffectTimer >= 0.35) {
+                state.energyEffectTimer %= 0.35;
+                addEnergyEffect("consume", door.continuousEnergyRate * 0.35, door.x + door.width / 2, door.y + door.height / 2);
+              }
+            }
+          }
+        } else {
+          door.closeTimer += deltaTime;
+          if (door.closeTimer >= door.closeDelay) {
+            if (isPlayerInsideDoor(door)) {
+              door.closeTimer = door.closeDelay;
+            } else {
+              door.state = "closing";
+              stateChanged = true;
+              if (state.nearbyDoorId === door.id) {
+                operatorStatus.textContent = `${door.id} SUPPLY LOST — CLOSING`;
+              }
+            }
+          }
+        }
+      }
+    });
+
+    if (nearbyDoor && nearbyDoor.id !== previousNearbyDoorId) {
+      operatorStatus.textContent = nearbyDoor.state === "closed"
+        ? `${nearbyDoor.id} SEALED — ${nearbyDoor.energyRequirement} ENERGY REQUIRED · PRESS E`
+        : nearbyDoor.continuousEnergyRate > 0 && nearbyDoor.state === "open"
+          ? `${nearbyDoor.id} OPEN — SUPPLY ${nearbyDoor.continuousEnergyRate}/SEC · PRESS E`
+          : `${nearbyDoor.id} ${nearbyDoor.state.toUpperCase()} — PRESS E`;
+    }
+
+    if (energyChanged || stateChanged || state.nearbyDoorId !== previousNearbyDoorId) {
+      updateEnergyHud();
+    }
+  }
+
   function updateEnergyHud() {
     const player = state.player;
     const percentage = (player.energy / player.maxEnergy) * 100;
@@ -214,22 +396,27 @@
     const nearbyArray = THERMOPILE_ARRAYS.find((array) => array.id === state.nearbyArrayId);
     const activeEmber = COOLING_EMBERS.find((ember) => ember.id === state.activeEmberId);
     const nearbyEmber = COOLING_EMBERS.find((ember) => ember.id === state.nearbyEmberId);
+    const nearbyDoor = state.doors.find((door) => door.id === state.nearbyDoorId);
+    const suppliedDoor = state.doors.find((door) => door.state === "open" && door.continuousEnergyRate > 0 && player.energy > 0
+      && Math.hypot(player.x - (door.x + door.width / 2), player.y - (door.y + door.height / 2)) <= 76);
     const nearbySource = nearbyEmber || nearbyArray;
     const displayedSource = activeArray
       || activeEmber
-      || (state.thermopileActive ? null : nearbySource);
+      || (nearbyDoor || state.thermopileActive ? null : nearbySource);
     energyCurrent.textContent = String(Math.floor(player.energy));
     energyMaximum.textContent = String(player.maxEnergy);
     energyMeter.setAttribute("aria-valuemax", String(player.maxEnergy));
     energyMeter.setAttribute("aria-valuenow", String(Math.floor(player.energy)));
     energyMeterFill.style.width = `${percentage}%`;
     energyMeter.classList.toggle("energy-low", percentage <= 20);
-    const collectionRate = displayedSource
+    const collectionRate = nearbyDoor
+      ? 0
+      : displayedSource
       && (displayedSource.energy <= 0 || displayedSource.depleted)
       ? 0
       : displayedSource?.collectionRate ?? player.collectionRate;
     energyCollectionRate.textContent = `+${collectionRate}`;
-    energyConsumptionRate.textContent = `−${player.consumptionRate}`;
+    energyConsumptionRate.textContent = `−${suppliedDoor?.continuousEnergyRate || (state.thermopileActive ? player.consumptionRate : 0)}`;
     let sourceLabel = state.charging
       ? "SOURCE: THERMAL CELL · COLLECTING"
       : "SOURCE: THERMAL CELL";
@@ -241,6 +428,8 @@
     if (state.thermopileActive) sourceLabel = "LOAD: THERMOPILE · ACTIVE";
     if (activeEmber) sourceLabel = `EMBER ${activeEmber.id} · ACTIVE`;
     if (activeArray) sourceLabel = `ARRAY ${activeArray.id} · ACTIVE`;
+    if (nearbyDoor) sourceLabel = `DOOR ${nearbyDoor.id} · ${nearbyDoor.state.toUpperCase()}`;
+    if (suppliedDoor) sourceLabel = `DOOR ${suppliedDoor.id} · SUPPLY ACTIVE`;
     if (state.chargingEmberId) sourceLabel = `SOURCE: ${state.chargingEmberId} · HARVESTING`;
     if (state.chargingArrayId) sourceLabel = `SOURCE: ${state.chargingArrayId} · CHARGING`;
     energySource.textContent = sourceLabel;
@@ -869,7 +1058,7 @@
     resetOperator();
     gameConsole.querySelector(".transfer-button").hidden = true;
     updateEnergyHud();
-    operatorStatus.textContent = "WASD / ARROWS MOVE · E BULKHEAD · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
+    operatorStatus.textContent = "WASD / ARROWS MOVE · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
     gameConsole.querySelector(".puzzle-title").textContent = state.currentPuzzle.title.toUpperCase();
     gameConsole.querySelector(".next-level-button").hidden = true;
@@ -928,7 +1117,8 @@
     state.player.facingY = 0;
     state.player.walking = false;
     state.player.stepPhase = 0;
-    state.doorOpen = false;
+    state.doors = createLevelDoors(state.currentLevel);
+    state.nearbyDoorId = null;
     state.thermopileActive = false;
     state.charging = false;
     THERMOPILE_ARRAYS.forEach((array) => {
@@ -991,30 +1181,44 @@
       return true;
     }
 
-    if (!state.doorOpen && overlapsRect(x, y, BULKHEAD)) return true;
+    if (state.doors.some((door) => door.state !== "open" && overlapsRect(x, y, door))) return true;
     return FLOOR_OBSTACLES.some((obstacle) => overlapsRect(x, y, obstacle));
   }
 
   function interactWithNearbySystem() {
     const player = state.player;
-    const nearestX = Math.max(BULKHEAD.x, Math.min(player.x, BULKHEAD.x + BULKHEAD.width));
-    const nearestY = Math.max(BULKHEAD.y, Math.min(player.y, BULKHEAD.y + BULKHEAD.height));
+    const door = findNearbyDoor();
 
-    if (Math.hypot(player.x - nearestX, player.y - nearestY) <= 55) {
-      if (state.doorOpen && overlapsRect(player.x, player.y, BULKHEAD)) {
-        operatorStatus.textContent = "BULKHEAD CANNOT CLOSE WHILE THE ENGINEER IS IN THE DOORWAY";
-        return;
+    if (door) {
+      if (door.state === "closed") {
+        if (!spendEnergy(door.energyRequirement, `${door.id} door`, "consume")) return;
+        door.state = "opening";
+        door.animationProgress = 0;
+        door.closeTimer = 0;
+        operatorStatus.textContent = `${door.id} UNLOCKED — ${door.energyRequirement} ENERGY TRANSFERRED · OPENING`;
+        playTone(660, 0.16);
+      } else if (door.state === "open") {
+        if (isPlayerInsideDoor(door)) {
+          operatorStatus.textContent = `${door.id} CANNOT CLOSE WHILE THE ENGINEER IS IN THE DOORWAY`;
+          return;
+        }
+        door.state = "closing";
+        door.closeTimer = 0;
+        operatorStatus.textContent = `${door.id} CLOSING`;
+        playTone(340, 0.14);
+      } else if (door.state === "closing") {
+        door.state = "opening";
+        door.closeTimer = 0;
+        operatorStatus.textContent = `${door.id} REOPENING`;
+        playTone(660, 0.14);
+      } else {
+        operatorStatus.textContent = `${door.id} OPENING — PLEASE WAIT`;
       }
-      if (!state.doorOpen && !spendEnergy(BULKHEAD_OPEN_COST, "bulkhead", "consume")) return;
-      state.doorOpen = !state.doorOpen;
-      operatorStatus.textContent = state.doorOpen
-        ? `BULKHEAD OPEN — ${BULKHEAD_OPEN_COST} ENERGY CONSUMED`
-        : "BULKHEAD SEALED — ACCESS DENIED";
-      playTone(state.doorOpen ? 660 : 340, 0.14);
+      updateEnergyHud();
       return;
     }
 
-    operatorStatus.textContent = "MOVE CLOSE TO THE BULKHEAD TO INTERACT";
+    operatorStatus.textContent = "MOVE CLOSE TO A DOOR PANEL TO INTERACT";
   }
 
   function activateThermopile() {
@@ -1614,53 +1818,120 @@
     drawText("SIMULATION  00:0" + Math.floor(state.elapsed % 10), 1075, 599, 7, "#718f91", { align: "right", spacing: 1 });
   }
 
-  function drawBulkhead() {
-    context.save();
-    context.fillStyle = "#13232a";
-    context.fillRect(302, 430, 7, 150);
-    context.fillRect(347, 430, 7, 150);
-    context.fillStyle = "#35525a";
-    context.fillRect(300, 430, 3, 150);
-    context.fillRect(353, 430, 3, 150);
+  function drawDoors() {
+    state.doors.forEach((door) => {
+      const progress = door.animationProgress;
+      const centerX = door.x + door.width / 2;
+      const centerY = door.y + door.height / 2;
+      const panelWidth = door.width / 2;
+      const panelOffset = progress * panelWidth;
+      const nearby = state.nearbyDoorId === door.id;
+      const supplied = door.state === "open" && door.continuousEnergyRate > 0
+        && Math.hypot(
+          state.player.x - centerX,
+          state.player.y - centerY,
+        ) <= 76 && state.player.energy > 0;
+      const indicatorColor = door.state === "open"
+        ? supplied ? "#71f0bc" : "#65d9c9"
+        : door.state === "opening" || door.state === "closing"
+          ? "#ffc56e"
+          : "#ff765f";
+      const slabGradient = context.createLinearGradient(door.x, 0, door.x + door.width, 0);
+      slabGradient.addColorStop(0, "#172a31");
+      slabGradient.addColorStop(0.5, "#304750");
+      slabGradient.addColorStop(1, "#172a31");
 
-    if (state.doorOpen) {
-      const openPanel = context.createLinearGradient(304, 0, 321, 0);
-      openPanel.addColorStop(0, "#243a40");
-      openPanel.addColorStop(1, "#101c22");
-      context.fillStyle = openPanel;
-      context.fillRect(305, 433, 15, 144);
-      context.fillStyle = "#68e5d6";
-      context.shadowColor = "#50e4d7";
-      context.shadowBlur = 9;
-      context.fillRect(309, 440, 2, 10);
-      context.fillRect(309, 560, 2, 10);
-      drawText("OPEN", 312, 506, 6, "#7bd8c8", { weight: 700, spacing: 0.6 });
-    } else {
-      const sealedPanel = context.createLinearGradient(310, 0, 346, 0);
-      sealedPanel.addColorStop(0, "#1a2c33");
-      sealedPanel.addColorStop(0.5, "#29434a");
-      sealedPanel.addColorStop(1, "#14232a");
-      context.fillStyle = sealedPanel;
-      context.fillRect(305, 433, 44, 144);
-      context.strokeStyle = "rgb(97 136 140 / 32%)";
-      context.lineWidth = 1;
-      for (let y = 444; y < 570; y += 14) {
-        context.beginPath();
-        context.moveTo(310, y);
-        context.lineTo(344, y - 7);
-        context.stroke();
+      context.save();
+      context.fillStyle = "#102028";
+      context.fillRect(door.x - 4, door.y, 5, door.height);
+      context.fillRect(door.x + door.width - 1, door.y, 5, door.height);
+      context.fillStyle = "#44616a";
+      context.fillRect(door.x - 5, door.y, 2, door.height);
+      context.fillRect(door.x + door.width + 3, door.y, 2, door.height);
+
+      const remainingPanelHeight = door.height * (1 - progress);
+      if (remainingPanelHeight > 0) {
+        const topHeight = remainingPanelHeight / 2;
+        const bottomY = door.y + door.height - topHeight;
+        roundedRect(
+          door.x + panelOffset,
+          door.y + 2,
+          panelWidth - 1,
+          topHeight,
+          2,
+          slabGradient,
+          "#4b6870",
+        );
+        roundedRect(
+          door.x + panelWidth + 1 - panelOffset,
+          door.y + 2,
+          panelWidth - 1,
+          topHeight,
+          2,
+          slabGradient,
+          "#4b6870",
+        );
+        roundedRect(
+          door.x + panelOffset,
+          bottomY,
+          panelWidth - 1,
+          topHeight - 2,
+          2,
+          slabGradient,
+          "#4b6870",
+        );
+        roundedRect(
+          door.x + panelWidth + 1 - panelOffset,
+          bottomY,
+          panelWidth - 1,
+          topHeight - 2,
+          2,
+          slabGradient,
+          "#4b6870",
+        );
       }
-      context.fillStyle = "#ff9561";
-      context.shadowColor = "#ff714d";
-      context.shadowBlur = 10;
-      context.beginPath();
-      context.arc(341, 505, 2.5, 0, Math.PI * 2);
-      context.fill();
-      context.shadowBlur = 0;
-      drawText("SEALED", 327, 512, 6, "#b68670", { weight: 700, align: "center", spacing: 0.5 });
-    }
 
-    context.restore();
+      context.fillStyle = indicatorColor;
+      context.shadowColor = indicatorColor;
+      context.shadowBlur = nearby || supplied ? 12 : 6;
+      context.fillRect(centerX - 1, door.y + 7, 2, 7);
+      context.fillRect(centerX - 1, door.y + door.height - 14, 2, 7);
+      context.shadowBlur = 0;
+
+      const panelX = door.x < 550 ? door.x - 12 : door.x + door.width + 3;
+      roundedRect(panelX, door.y + 61, 9, 29, 2, "#0b151a", "#425d63");
+      roundedRect(panelX + 2, door.y + 65, 5, 12, 1, indicatorColor, indicatorColor);
+      context.save();
+      context.shadowColor = indicatorColor;
+      context.shadowBlur = 9;
+      context.fillStyle = indicatorColor;
+      context.fillRect(panelX + 3, door.y + 67, 3, 8);
+      context.restore();
+      context.restore();
+
+      const label = door.state === "open" && door.continuousEnergyRate > 0
+        ? supplied
+          ? `OPEN · SUPPLY ${door.continuousEnergyRate}/S`
+          : `OPEN · ${Math.max(0, door.closeDelay - door.closeTimer).toFixed(1)}S TO CLOSE`
+        : door.state.toUpperCase();
+      drawText(`${door.id} · ${door.name}`, centerX, door.y + 10, 5.5, "#a9c1bd", {
+        weight: 700,
+        align: "center",
+        spacing: 0.25,
+      });
+      drawText(label, centerX, door.y + door.height - 9, 5.5, indicatorColor, {
+        weight: 700,
+        align: "center",
+        spacing: 0.4,
+      });
+      if (nearby && door.state === "closed") {
+        drawText(`E · ${door.energyRequirement} ENERGY`, centerX, door.y + door.height + 5, 5.5, "#ffd08a", {
+          weight: 700,
+          align: "center",
+          spacing: 0.35,
+        });
+      }
+    });
   }
 
   function drawThermalCell() {
@@ -2122,6 +2393,7 @@
     updateThermalEnergy(deltaTime);
     updateThermopileArrays(deltaTime);
     updateCoolingEmbers(deltaTime);
+    updateDoors(deltaTime);
     updateEnergyEffects(deltaTime);
   }
 
@@ -2137,7 +2409,7 @@
     drawEquipment();
     drawThermopile();
     drawReadouts();
-    drawBulkhead();
+    drawDoors();
     drawThermalCell();
     drawThermopileArrays();
     drawCoolingEmbers();
