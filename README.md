@@ -29,11 +29,12 @@ drawing in `render()`.
 
 ## Menu and puzzle
 
-The main menu opens over the animated laboratory. Start a game or choose an
-unlocked sector; rotate conduit tiles clockwise to connect the coolant inlet to
-the thermal outlet. Completing a sector unlocks the next one. Unlocked sectors
-and the sound preference are saved in the browser's `localStorage`. The sound
-toggle controls synthesized interface and puzzle sounds.
+The main menu opens over the animated laboratory. Start the guided first
+mission or choose an unlocked sector. Sector 2 is a thermal distribution
+mission; Sector 3 uses conduit tiles rotated clockwise to connect the coolant
+inlet to the thermal outlet. Completing a mission unlocks the next sector.
+Unlocked sectors and the sound preference are saved in the browser's
+`localStorage`.
 
 ## First level: The First Filament
 
@@ -46,6 +47,31 @@ through to the extraction portal. Entering the portal completes the level and
 unlocks the next sector. The on-screen field guide advances as each objective
 is reached. The level starts with 36 energy and a replenished A-01 reserve so
 the tutorial can be replayed reliably.
+
+## Second level: Dual Chute Challenge
+
+The medium mission spans three connected rooms: the Intake Bay, Distribution
+Lab, and Extraction. Open D-01 with **E** (10 energy) to enter the distribution
+room. Two additional arrays and both cooling embers are available as reserves;
+the thermal cell in the distribution room can refill the engineer before or
+after charging the outputs.
+
+Use the chute HUD to activate both outputs and keep each allocation at or above
+40%. The visible split meter highlights the valid 40–60% window; a 50/50 split
+charges both 24-unit meters evenly at 4 units/sec each without overheating
+their glass anodes. Once both are full, approach D-02 and press **E** to spend
+16 energy and open the timed airlock. Its 3-unit/sec supply keeps it open while
+nearby; move through promptly, return to the upper lane beyond the lower
+service consoles, and reach the extraction portal before it closes.
+The objectives panel tracks each phase and unlocks Sector 3 after extraction.
+
+A moving coolant arc sweeps the marked rail through the distribution room.
+It blocks the engineer on contact but causes no damage; move below the rail
+around y=487 to pass safely. After D-02, move back up to y=458 to pass the
+extraction-room service consoles and reach the portal.
+The route is solvable with the 100-unit energy capacity: the cell refills
+energy, the outputs retain their charge, and the airlock only opens after both
+chutes are balanced and full.
 
 ## Thermal engineer controls
 
@@ -81,7 +107,7 @@ on an engineer standing in the doorway.
 | Sector | First door | Advanced door | Continuous draw | Close delay |
 | --- | ---: | ---: | ---: | ---: |
 | The First Filament | 8 units | — | — | — |
-| Cryo Crossing | 10 units | 16 units | 3 units/sec | 3 sec |
+| Dual Chute Challenge | 10 units | 16 units | 3 units/sec | 3 sec |
 | Core Cascade | 12 units | 20 units | 4 units/sec | 3.5 sec |
 
 The door panel, opening/closing animation, HUD status, and energy effects show

@@ -32,6 +32,7 @@
     outputChutes: [],
     outputEffectTimer: 0,
     anodeHudTimer: 0,
+    levelTwoObjectiveTimer: 0,
     firstLevelTutorialStage: 0,
     player: {
       x: 298,
@@ -93,7 +94,7 @@
       goal: { row: 1, column: 2, direction: "E" },
     },
     {
-      title: "Cryo Crossing",
+      title: "Dual Chute Challenge",
       cells: [
         { row: 1, column: 0, shape: "elbow", solution: 3, rotation: 0 },
         { row: 0, column: 0, shape: "elbow", solution: 1, rotation: 3 },
@@ -143,7 +144,7 @@
       {
         id: "D-01",
         name: "AUXILIARY BULKHEAD",
-        x: 310,
+        x: 350,
         y: 430,
         width: 36,
         height: 150,
@@ -154,7 +155,7 @@
       {
         id: "D-02",
         name: "CRYO AIRLOCK",
-        x: 780,
+        x: 810,
         y: 430,
         width: 30,
         height: 150,
@@ -233,6 +234,7 @@
   const OUTPUT_CHUTE_MINIMUM_ALLOCATION = 40;
   const OUTPUT_CHUTE_TOTAL_RATE = 8;
   const EXTRACTION_PORTAL = { x: 930, y: 458, radius: 34 };
+  const LEVEL_TWO_HAZARD = { minX: 390, maxX: 770, y: 458, radius: 13, speed: 1.15 };
   const FIRST_LEVEL_TUTORIAL = [
     {
       title: "01 / MOVEMENT",
@@ -343,6 +345,22 @@
     appStatus.textContent = message;
   }
 
+  function applyLevelPlacements(levelNumber) {
+    const levelTwo = levelNumber === 2;
+    const emberPositions = levelTwo ? [175, 735] : levelNumber === 1 ? [110, 830] : [110, 1000];
+    const arrayPositions = levelTwo ? [250, 440, 950] : [210, 740, 940];
+    COOLING_EMBERS.forEach((ember, index) => {
+      ember.x = emberPositions[index];
+      ember.y = 449;
+    });
+    THERMOPILE_ARRAYS.forEach((array, index) => {
+      array.x = arrayPositions[index];
+      array.y = 448;
+    });
+    THERMAL_CELL.x = levelTwo ? 470 : 390;
+    EXTRACTION_PORTAL.x = levelTwo ? 1000 : 930;
+  }
+
   function createLevelDoors(levelNumber) {
     return DOOR_LAYOUTS[levelNumber - 1].map((layout) => ({
       ...layout,
@@ -406,6 +424,9 @@
   function createOutputChutes() {
     return OUTPUT_CHUTE_LAYOUTS.map((layout) => ({
       ...layout,
+      ...(state.currentLevel === 2
+        ? { x: layout.id === "A" ? 525 : 680, y: 458 }
+        : {}),
       anode: {
         ...layout.anode,
         temperature: 30,
@@ -474,6 +495,14 @@
       ? `CHUTE ${underpowered.id} UNDERPOWERED`
       : "SUPPLY BALANCED · 40% MIN EACH";
     outputBalanceStatus.classList.toggle("output-warning", Boolean(underpowered));
+    const balanceFill = document.querySelector("#balance-meter-fill");
+    const balanceValue = document.querySelector("#balance-meter-value");
+    if (balanceFill && balanceValue) {
+      const allocationA = state.outputChutes.find((chute) => chute.id === "A")?.allocation ?? 50;
+      balanceFill.style.width = `${allocationA}%`;
+      balanceValue.textContent = `A ${allocationA}%  /  B ${100 - allocationA}%`;
+      balanceFill.classList.toggle("balance-outside-target", allocationA < 40 || allocationA > 60);
+    }
 
     state.outputChutes.forEach((chute) => {
       const card = outputChuteCards.find((element) => element.dataset.outputChute === chute.id);
@@ -683,6 +712,7 @@
           if (state.nearbyDoorId === door.id) {
             operatorStatus.textContent = `${door.id} OPEN — ${door.name}`;
           }
+
         }
       } else if (door.state === "closing") {
         if (isPlayerInsideDoor(door)) {
@@ -746,6 +776,76 @@
 
     if (energyChanged || stateChanged || state.nearbyDoorId !== previousNearbyDoorId) {
       updateEnergyHud();
+    }
+  }
+
+  function getLevelTwoHazardPosition() {
+    const progress = (Math.sin(state.elapsed * LEVEL_TWO_HAZARD.speed) + 1) / 2;
+    return {
+      x: LEVEL_TWO_HAZARD.minX + progress * (LEVEL_TWO_HAZARD.maxX - LEVEL_TWO_HAZARD.minX),
+      y: LEVEL_TWO_HAZARD.y,
+    };
+  }
+
+  function updateLevelTwoObjectives() {
+    const objectives = document.querySelector("#level-two-objectives");
+    if (!objectives) return;
+    objectives.hidden = state.currentLevel !== 2;
+    if (state.currentLevel !== 2) return;
+
+    const firstDoorOpen = state.doors[0]?.state === "open";
+    const outputsReady = hasBalancedOutputSupply();
+    const exitDoorOpen = state.doors[1]?.state === "open";
+    const atPortal = Math.hypot(
+      state.player.x - EXTRACTION_PORTAL.x,
+      state.player.y - EXTRACTION_PORTAL.y,
+    ) <= EXTRACTION_PORTAL.radius;
+    const complete = state.completed;
+    const steps = [
+      firstDoorOpen,
+      outputsReady,
+      exitDoorOpen,
+      complete || (exitDoorOpen && atPortal),
+    ];
+    const messages = [
+      "Open D-01 to enter the distribution lab",
+      "Harvest energy, activate both outputs, keep each at 40–60%, and charge to 24 units",
+      "Open D-02 after both outputs are charged",
+      "Cross D-02, return to the upper lane, and reach extraction",
+    ];
+
+    objectives.querySelectorAll("[data-level-objective]").forEach((item, index) => {
+      const done = steps[index];
+      item.classList.toggle("objective-complete", done);
+      item.querySelector("[data-objective-state]").textContent = done ? "COMPLETE" : "PENDING";
+      item.querySelector("[data-objective-copy]").textContent = messages[index];
+    });
+
+    const status = objectives.querySelector("#level-two-objective-status");
+    status.textContent = complete
+      ? "EXTRACTION COMPLETE · SECTOR 03 UNLOCKED"
+      : !firstDoorOpen
+        ? "PHASE 1 · ENTER THE DISTRIBUTION LAB"
+        : !outputsReady
+          ? "PHASE 2 · BALANCE SUPPLY AND CHARGE BOTH CHUTES"
+          : !exitDoorOpen
+            ? "PHASE 3 · OUTPUTS STABLE · OPEN D-02"
+            : "PHASE 4 · EXIT AIRLOCK · REACH EXTRACTION";
+  }
+
+  function updateLevelTwoMission() {
+    if (state.currentLevel !== 2 || state.completed || !isGameActive() || state.paused) return;
+    const atPortal = Math.hypot(
+      state.player.x - EXTRACTION_PORTAL.x,
+      state.player.y - EXTRACTION_PORTAL.y,
+    ) <= EXTRACTION_PORTAL.radius;
+    if (atPortal && state.doors[1]?.state === "open" && hasBalancedOutputSupply()) {
+      completeLevel();
+    }
+    state.levelTwoObjectiveTimer += 1;
+    if (state.levelTwoObjectiveTimer >= 6) {
+      state.levelTwoObjectiveTimer = 0;
+      updateLevelTwoObjectives();
     }
   }
 
@@ -1401,6 +1501,13 @@
         state.player.y - EXTRACTION_PORTAL.y,
       ) <= EXTRACTION_PORTAL.radius;
       if (!doorOpen || !atPortal) return;
+    } else if (state.currentLevel === 2) {
+      const exitDoorOpen = state.doors[1]?.state === "open";
+      const atPortal = Math.hypot(
+        state.player.x - EXTRACTION_PORTAL.x,
+        state.player.y - EXTRACTION_PORTAL.y,
+      ) <= EXTRACTION_PORTAL.radius;
+      if (!exitDoorOpen || !hasBalancedOutputSupply() || !atPortal) return;
     } else if (!spendEnergy(ROUTE_TRANSFER_COST, "core transfer", "transfer")) {
       gameConsole.querySelector(".transfer-button").hidden = false;
       operatorStatus.textContent = `ROUTE ALIGNED — COLLECT ${ROUTE_TRANSFER_COST} ENERGY TO TRANSFER`;
@@ -1412,17 +1519,24 @@
     gameConsole.querySelector(".puzzle-result").dataset.complete = "true";
     const completionMessage = state.currentLevel === 1
       ? "EXTRACTION SUCCESSFUL — THE FIRST FILAMENT IS RESTORED"
-      : "THERMAL ROUTE STABLE — SECTOR COMPLETE";
+      : state.currentLevel === 2
+        ? "DUAL CHUTE BALANCED — EXTRACTION SUCCESSFUL"
+        : "THERMAL ROUTE STABLE — SECTOR COMPLETE";
     gameConsole.querySelector(".result-message").textContent = completionMessage;
     operatorStatus.textContent = state.currentLevel === 1
       ? "MISSION COMPLETE — EXTRACTION PORTAL REACHED"
-      : `${ROUTE_TRANSFER_COST} ENERGY TRANSFERRED TO THE CORE`;
+      : state.currentLevel === 2
+        ? "MISSION COMPLETE — BOTH CHUTES STABLE · EXTRACTION REACHED"
+        : `${ROUTE_TRANSFER_COST} ENERGY TRANSFERRED TO THE CORE`;
     if (state.currentLevel === 1) {
       document.querySelector("#tutorial-step").textContent = "MISSION COMPLETE";
       document.querySelector("#tutorial-instruction").textContent = "Extraction successful. The First Filament is restored and the next sector is now available.";
       document.querySelector("#tutorial-progress").textContent = "COMPLETE";
       document.querySelector("#tutorial-next").hidden = false;
+    } else if (state.currentLevel === 2) {
+      document.querySelector("#level-two-next").hidden = false;
     }
+    updateLevelTwoObjectives();
 
     const nextLevel = state.currentLevel + 1;
     if (nextLevel <= LEVELS.length && !state.unlockedLevels.includes(nextLevel)) {
@@ -1444,7 +1558,7 @@
 
     state.currentLevel = levelNumber;
     state.currentPuzzle = JSON.parse(JSON.stringify(LEVELS[levelNumber - 1]));
-    COOLING_EMBERS.find((ember) => ember.id === "E-02").x = levelNumber === 1 ? 830 : 1000;
+    applyLevelPlacements(levelNumber);
     if (levelNumber === 1) {
       state.player.energy = 36;
       THERMOPILE_ARRAYS[0].energy = THERMOPILE_ARRAYS[0].capacity;
@@ -1457,27 +1571,40 @@
     const firstLevel = levelNumber === 1;
     gameConsole.classList.toggle("first-level-mission", firstLevel);
     gameConsole.querySelector(".output-chutes").hidden = firstLevel;
-    gameConsole.querySelector(".puzzle-board-wrap").hidden = firstLevel;
-    gameConsole.querySelector(".puzzle-result").hidden = firstLevel;
+    gameConsole.querySelector(".puzzle-board-wrap").hidden = firstLevel || levelNumber === 2;
+    gameConsole.querySelector(".puzzle-result").hidden = firstLevel || levelNumber === 2;
+    gameConsole.querySelector(".transfer-button").hidden = firstLevel || levelNumber === 2;
     document.querySelector("#tutorial-card").hidden = !firstLevel;
+    document.querySelector("#level-two-objectives").hidden = levelNumber !== 2;
     document.querySelector("#tutorial-next").hidden = true;
     gameConsole.querySelector(".transfer-button").hidden = true;
     updateEnergyHud();
     operatorStatus.textContent = firstLevel
       ? "TUTORIAL 1 / 5 · MOVE LEFT TO THE TUNGSTEN ARRAY"
-      : "WASD / ARROWS MOVE · BALANCE OUTPUTS IN HUD · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
+      : levelNumber === 2
+        ? "OBJECTIVE 1 / 4 · OPEN D-01 · AVOID THE MOVING ARC · RETURN TO THE UPPER EXIT LANE"
+        : "WASD / ARROWS MOVE · BALANCE OUTPUTS IN HUD · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
     gameConsole.querySelector(".puzzle-title").textContent = firstLevel
       ? `${state.currentPuzzle.title.toUpperCase()} · EASY`
-      : state.currentPuzzle.title.toUpperCase();
+      : levelNumber === 2
+        ? `${state.currentPuzzle.title.toUpperCase()} · MEDIUM`
+        : state.currentPuzzle.title.toUpperCase();
     gameConsole.querySelector(".puzzle-instruction").textContent = firstLevel
       ? "A guided lab run: collect heat, power the auxiliary door, and reach extraction."
-      : "Rotate conduits and guide the thermal engineer through the lab.";
-    gameConsole.querySelector("[data-action='reset']").textContent = firstLevel ? "RESTART MISSION" : "RESET ROUTE";
+      : levelNumber === 2
+        ? "Enter the distribution lab, balance both outputs, power the airlock, and extract."
+        : "Rotate conduits and guide the thermal engineer through the lab.";
+    gameConsole.querySelector("[data-action='reset']").textContent = firstLevel
+      ? "RESTART MISSION"
+      : levelNumber === 2 ? "RESTART CHALLENGE" : "RESET ROUTE";
     gameConsole.querySelector(".next-level-button").hidden = true;
+    document.querySelector("#level-two-next").hidden = true;
     setMenuVisibility(false);
     drawPuzzle();
     if (firstLevel) setFirstLevelTutorialStage(0);
+    state.levelTwoObjectiveTimer = 0;
+    updateLevelTwoObjectives();
     announce("");
   }
 
@@ -1504,7 +1631,7 @@
         break;
       case "reset":
         if (state.currentPuzzle) {
-          if (state.currentLevel === 1) {
+          if (state.currentLevel <= 2) {
             restartCurrentLevel();
             break;
           }
@@ -1527,7 +1654,7 @@
   }
 
   function resetOperator() {
-    state.player.x = state.currentLevel === 1 ? 320 : 298;
+    state.player.x = state.currentLevel === 1 ? 320 : state.currentLevel === 2 ? 90 : 298;
     state.player.y = 458;
     state.player.velocityX = 0;
     state.player.velocityY = 0;
@@ -1540,6 +1667,7 @@
     state.nearbyDoorId = null;
     state.outputEffectTimer = 0;
     state.anodeHudTimer = 0;
+    state.levelTwoObjectiveTimer = 0;
     state.firstLevelTutorialStage = 0;
     state.thermopileActive = false;
     state.charging = false;
@@ -1579,10 +1707,12 @@
     state.paused = false;
     pauseOverlay.hidden = true;
     gameConsole.querySelector(".next-level-button").hidden = true;
+    document.querySelector("#level-two-next").hidden = true;
     document.querySelector("#tutorial-next").hidden = true;
     gameConsole.querySelector(".transfer-button").hidden = true;
     resetOperator();
     if (state.currentLevel === 1) setFirstLevelTutorialStage(0);
+    updateLevelTwoObjectives();
     operatorStatus.textContent = "SECTOR RESTARTED — THERMAL ENGINEER READY";
     drawPuzzle();
   }
@@ -1622,7 +1752,13 @@
     }
 
     if (state.doors.some((door) => door.state !== "open" && overlapsRect(x, y, door))) return true;
-    return FLOOR_OBSTACLES.some((obstacle) => overlapsRect(x, y, obstacle));
+    if (FLOOR_OBSTACLES.some((obstacle) => overlapsRect(x, y, obstacle))) return true;
+    if (state.currentLevel === 2) {
+      const hazard = getLevelTwoHazardPosition();
+      return Math.hypot(x - hazard.x, y - hazard.y)
+        <= LEVEL_TWO_HAZARD.radius + Math.max(PLAYER_HALF_WIDTH, PLAYER_HALF_HEIGHT);
+    }
+    return false;
   }
 
   function interactWithNearbySystem() {
@@ -1953,8 +2089,13 @@
     context.moveTo(228, 27);
     context.lineTo(228, 57);
     context.stroke();
-    drawText(state.currentLevel === 1 ? "TRAINING LAB  /  EASY" : "CONTAINMENT CHAMBER", 251, 36, 9, "#9bb6ba", { weight: 650, spacing: 1.3 });
-    drawText(state.currentLevel === 1 ? "AUXILIARY EXIT EXERCISE" : "THERMAL ROUTING EXERCISE", 251, 51, 8, "#61777d", { spacing: 1 });
+    const sectorLabel = state.currentLevel === 1
+      ? ["TRAINING LAB  /  EASY", "AUXILIARY EXIT EXERCISE"]
+      : state.currentLevel === 2
+        ? ["DUAL CHUTE CHALLENGE  /  MEDIUM", "MULTI-ROOM DISTRIBUTION EXERCISE"]
+        : ["CONTAINMENT CHAMBER", "THERMAL ROUTING EXERCISE"];
+    drawText(sectorLabel[0], 251, 36, 9, "#9bb6ba", { weight: 650, spacing: 1.3 });
+    drawText(sectorLabel[1], 251, 51, 8, "#61777d", { spacing: 1 });
 
     roundedRect(903, 27, 154, 28, 4, "#10241f", "#285046");
     context.fillStyle = "#5ef0b6";
@@ -1968,6 +2109,11 @@
   }
 
   function drawRoom() {
+    if (state.currentLevel === 2) {
+      drawDualChuteRooms();
+      return;
+    }
+
     context.fillStyle = "#101b21";
     context.beginPath();
     context.moveTo(34, 105);
@@ -2058,6 +2204,104 @@
     drawPanel(857, 128, 203, 29, "THERMAL CONTROL", "#ff8a50");
   }
 
+  function drawDualChuteRooms() {
+    context.fillStyle = "#101b21";
+    context.fillRect(34, 105, 1032, 341);
+    context.strokeStyle = "#243941";
+    context.strokeRect(34, 105, 1032, 341);
+
+    const rooms = [
+      { x: 45, width: 295, label: "01 · INTAKE BAY", color: "#51d5df" },
+      { x: 365, width: 425, label: "02 · DISTRIBUTION LAB", color: "#ffb36b" },
+      { x: 825, width: 230, label: "03 · EXTRACTION", color: "#69eccd" },
+    ];
+    rooms.forEach((room, index) => {
+      const gradient = context.createLinearGradient(room.x, 122, room.x, 408);
+      gradient.addColorStop(0, index === 1 ? "#14262c" : "#122128");
+      gradient.addColorStop(1, "#0b161c");
+      roundedRect(room.x, 122, room.width, 286, 4, gradient, "#2d454c");
+      context.save();
+      context.globalAlpha = 0.18;
+      context.strokeStyle = room.color;
+      for (let x = room.x + 14; x < room.x + room.width; x += 38) {
+        context.beginPath();
+        context.moveTo(x, 164);
+        context.lineTo(x, 394);
+        context.stroke();
+      }
+      context.restore();
+      drawPanel(room.x + 12, 135, room.width - 24, 28, room.label, room.color);
+    });
+
+    [350, 810].forEach((x) => {
+      context.fillStyle = "#192a30";
+      context.fillRect(x - 9, 105, 18, 326);
+      context.fillStyle = "#39535a";
+      context.fillRect(x - 2, 105, 4, 326);
+      context.fillStyle = "rgb(80 215 222 / 36%)";
+      context.fillRect(x - 8, 412, 16, 5);
+    });
+
+    context.fillStyle = "#0b1318";
+    context.beginPath();
+    context.moveTo(35, 430);
+    context.lineTo(1065, 430);
+    context.lineTo(1090, 594);
+    context.lineTo(10, 594);
+    context.closePath();
+    context.fill();
+    context.strokeStyle = "#22373e";
+    context.stroke();
+    for (let y = 466; y < 594; y += 32) {
+      context.strokeStyle = "rgb(63 119 126 / 18%)";
+      context.beginPath();
+      context.moveTo(14, y);
+      context.lineTo(1086, y);
+      context.stroke();
+    }
+    [350, 810].forEach((x) => {
+      context.strokeStyle = "rgb(90 160 166 / 28%)";
+      context.beginPath();
+      context.moveTo(x, 430);
+      context.lineTo(x, 594);
+      context.stroke();
+    });
+    drawText("THERMAL TRANSFER LANE", 570, 481, 6, "#58777d", {
+      weight: 650,
+      align: "center",
+      spacing: 1.1,
+    });
+    const hazard = getLevelTwoHazardPosition();
+    drawGlowLine(
+      [[LEVEL_TWO_HAZARD.minX, LEVEL_TWO_HAZARD.y], [LEVEL_TWO_HAZARD.maxX, LEVEL_TWO_HAZARD.y]],
+      "rgb(255 100 74 / 22%)",
+      2,
+      8,
+    );
+    drawText("MOVING COOLANT ARC · CROSS BELOW THE MARKED RAIL", 580, 532, 5.5, "#a85d52", {
+      weight: 650,
+      align: "center",
+      spacing: 0.45,
+    });
+    context.save();
+    context.globalAlpha = 0.28;
+    context.fillStyle = "#ff745c";
+    context.beginPath();
+    context.arc(hazard.x, hazard.y, 27, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+
+    for (let x = 51; x < 1050; x += 65) {
+      roundedRect(x, 113, 42, 4, 2, x % 2 ? "#38737a" : "#9c603b");
+      context.save();
+      context.shadowColor = x % 2 ? "#3bd6e3" : "#fb8152";
+      context.shadowBlur = 10;
+      context.fillStyle = x % 2 ? "#4bcbd4" : "#ea8353";
+      context.fillRect(x, 113, 42, 2);
+      context.restore();
+    }
+  }
+
   function drawThermalParticles() {
     for (let index = 0; index < 34; index += 1) {
       const speed = 5 + (index % 5) * 2;
@@ -2079,6 +2323,11 @@
   }
 
   function drawEquipment() {
+    if (state.currentLevel === 2) {
+      drawDualChuteEquipment();
+      return;
+    }
+
     drawPanel(68, 195, 205, 184, "CRYO-COIL  /  A-01");
     roundedRect(83, 231, 175, 117, 5, "#0a141a", "#243d45");
     const coil = context.createLinearGradient(90, 240, 250, 338);
@@ -2124,7 +2373,51 @@
     drawText("LOAD", 212, 357, 7, "#718a8e", { spacing: 1 });
   }
 
+  function drawDualChuteEquipment() {
+    drawPanel(60, 190, 245, 188, "INTAKE ARRAY  /  A-01");
+    roundedRect(77, 228, 211, 112, 5, "#0a141a", "#243d45");
+    for (let index = 0; index < 6; index += 1) {
+      const x = 96 + index * 34;
+      context.save();
+      context.shadowColor = "#53dce5";
+      context.shadowBlur = 12;
+      context.strokeStyle = index % 2 ? "#4bcbd5" : "#82eff1";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.ellipse(x, 281, 10, 37, 0, 0, Math.PI * 2);
+      context.stroke();
+      context.restore();
+    }
+    drawText("THERMAL RESERVE", 182, 324, 7, "#67979c", { weight: 650, align: "center", spacing: 1.1 });
+
+    drawPanel(387, 190, 390, 188, "DUAL OUTPUT DISTRIBUTOR", "#ffad62");
+    roundedRect(404, 228, 356, 112, 5, "#0a141a", "#243d45");
+    drawGlowLine([[428, 286], [503, 286], [548, 254]], "#ffad62", 3, 12);
+    drawGlowLine([[548, 254], [628, 254], [676, 286], [736, 286]], "#62dbe2", 3, 12);
+    context.save();
+    context.shadowColor = "#ffd394";
+    context.shadowBlur = 22;
+    context.fillStyle = "#ffd394";
+    context.beginPath();
+    context.arc(548, 254, 7, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    drawText("A", 511, 307, 10, "#ffb76d", { weight: 750, align: "center" });
+    drawText("B", 678, 307, 10, "#76e5ec", { weight: 750, align: "center" });
+    drawText("50 / 50 TARGET", 583, 328, 7, "#b8c9c3", { weight: 700, align: "center", spacing: 0.8 });
+
+    drawPanel(850, 190, 190, 188, "EXTRACTION AIRLOCK", "#68e9ca");
+    roundedRect(870, 233, 150, 100, 4, "#0a141a", "#243d45");
+    for (let index = 0; index < 5; index += 1) {
+      const color = index < 3 ? "#57d9d7" : "#ff9d5a";
+      roundedRect(884 + index * 25, 251, 12, 64, 3, "#14272c", color);
+      roundedRect(888 + index * 25, 257, 4, 52, 2, color);
+    }
+    drawText("D-02 / PORTAL", 945, 350, 7, "#86d9c8", { weight: 650, align: "center", spacing: 0.8 });
+  }
+
   function drawThermopile() {
+    if (state.currentLevel === 2) return;
     const centerX = 550;
     const centerY = 285;
     const pulse = 1 + Math.sin(state.elapsed * 2.4) * 0.025;
@@ -2231,6 +2524,11 @@
   }
 
   function drawReadouts() {
+    if (state.currentLevel === 2) {
+      drawDualChuteReadouts();
+      return;
+    }
+
     roundedRect(22, 474, 260, 85, 6, "#0d171d", "#293f46");
     drawText("THERMAL PROFILE", 39, 494, 8, "#89a7aa", { weight: 650, spacing: 1.2 });
     const bars = [40, 58, 47, 76, 63, 91, 72, 100, 82, 67, 87, 56, 68, 42, 54, 38];
@@ -2267,6 +2565,43 @@
     context.fillRect(0, 579, DESIGN_WIDTH, 1);
     drawText("FILAMENT THERMOPILE", 24, 599, 7, "#58777d", { weight: 650, spacing: 1.4 });
     drawText("LAB 07  ·  THERMAL ROUTING SYSTEM", 550, 599, 7, "#58777d", { align: "center", spacing: 1.1 });
+    drawText("SIMULATION  00:0" + Math.floor(state.elapsed % 10), 1075, 599, 7, "#718f91", { align: "right", spacing: 1 });
+  }
+
+  function drawDualChuteReadouts() {
+    roundedRect(22, 474, 260, 85, 6, "#0d171d", "#293f46");
+    drawText("INTAKE BAY / RESERVES", 39, 494, 8, "#89a7aa", { weight: 650, spacing: 1.2 });
+    drawText("A-01 ARRAY  ·  E-01 EMBER", 39, 520, 7, "#70d7d2", { weight: 650, spacing: 0.6 });
+    drawText("E-02 RESERVE IN DISTRIBUTION LAB", 39, 541, 6, "#9b8374", { weight: 600, spacing: 0.35 });
+
+    roundedRect(414, 500, 272, 59, 5, "#0d171d", "#704b3f");
+    drawText("MOVING COOLANT ARC", 550, 518, 8, "#ff9c78", {
+      weight: 700,
+      align: "center",
+      spacing: 0.8,
+    });
+    drawText("BLOCKS ON CONTACT · CROSS BELOW · RETURN UP AFTER D-02", 550, 539, 5.7, "#bd9080", {
+      weight: 600,
+      align: "center",
+      spacing: 0.4,
+    });
+
+    roundedRect(818, 474, 260, 85, 6, "#0d171d", "#293f46");
+    drawText("EXTRACTION AIRLOCK / D-02", 836, 494, 8, "#89a7aa", { weight: 650, spacing: 0.8 });
+    const doorReady = hasBalancedOutputSupply();
+    roundedRect(836, 514, 222, 7, 3, "#1a2b31");
+    roundedRect(836, 514, doorReady ? 222 : 88, 7, 3, doorReady ? "#68e9ca" : "#ff9b61");
+    drawText(doorReady ? "OUTPUTS BALANCED · AIRLOCK READY" : "CHARGE BOTH OUTPUTS TO UNLOCK", 836, 541, 6.5, doorReady ? "#8bc9b7" : "#d5976c", {
+      weight: 650,
+      spacing: 0.35,
+    });
+
+    context.fillStyle = "#17272d";
+    context.fillRect(0, 579, DESIGN_WIDTH, 39);
+    context.fillStyle = "#29434a";
+    context.fillRect(0, 579, DESIGN_WIDTH, 1);
+    drawText("FILAMENT THERMOPILE", 24, 599, 7, "#58777d", { weight: 650, spacing: 1.4 });
+    drawText("SECTOR 02  ·  DUAL CHUTE CHALLENGE", 550, 599, 7, "#58777d", { align: "center", spacing: 1.1 });
     drawText("SIMULATION  00:0" + Math.floor(state.elapsed % 10), 1075, 599, 7, "#718f91", { align: "right", spacing: 1 });
   }
 
@@ -2452,9 +2787,11 @@
   }
 
   function drawExtractionPortal() {
-    if (state.currentLevel !== 1) return;
+    if (state.currentLevel !== 1 && state.currentLevel !== 2) return;
 
-    const doorOpen = state.doors[0]?.state === "open";
+    const doorOpen = state.currentLevel === 1
+      ? state.doors[0]?.state === "open"
+      : state.doors[1]?.state === "open";
     const pulse = 0.88 + (Math.sin(state.elapsed * 3.2) + 1) * 0.08;
     const color = doorOpen ? "#65f0d7" : "#547d80";
     const nearby = Math.hypot(
@@ -2486,13 +2823,15 @@
     context.fillRect(-18, -36, 36, 34);
     context.restore();
 
-    drawText("EXTRACTION PORTAL", EXTRACTION_PORTAL.x, EXTRACTION_PORTAL.y - 48, 6, color, {
+    drawText(state.currentLevel === 1 ? "EXTRACTION PORTAL" : "SECTOR EXTRACTION", EXTRACTION_PORTAL.x, EXTRACTION_PORTAL.y - 48, 6, color, {
       weight: 750,
       align: "center",
       spacing: 0.8,
     });
     drawText(
-      doorOpen ? nearby ? "ENTER TO EXTRACT" : "PORTAL ONLINE" : "LOCKED · OPEN D-01",
+      doorOpen
+        ? nearby ? "ENTER TO EXTRACT" : "PORTAL ONLINE"
+        : state.currentLevel === 1 ? "LOCKED · OPEN D-01" : "LOCKED · OPEN D-02",
       EXTRACTION_PORTAL.x,
       EXTRACTION_PORTAL.y + 20,
       5.5,
@@ -2773,6 +3112,42 @@
     });
   }
 
+  function drawLevelTwoHazard() {
+    if (state.currentLevel !== 2) return;
+    const hazard = getLevelTwoHazardPosition();
+    const pulse = 0.86 + (Math.sin(state.elapsed * 8) + 1) * 0.12;
+
+    context.save();
+    context.translate(hazard.x, hazard.y);
+    context.strokeStyle = "rgb(255 116 89 / 72%)";
+    context.lineWidth = 2;
+    context.shadowColor = "#ff684f";
+    context.shadowBlur = 18;
+    context.beginPath();
+    context.arc(0, 0, LEVEL_TWO_HAZARD.radius + 5, 0, Math.PI * 2);
+    context.stroke();
+    const core = context.createRadialGradient(-3, -4, 1, 0, 0, LEVEL_TWO_HAZARD.radius);
+    core.addColorStop(0, "#ffe3bb");
+    core.addColorStop(0.35, "#ff9c62");
+    core.addColorStop(1, "#be3d40");
+    context.fillStyle = core;
+    context.beginPath();
+    context.arc(0, 0, LEVEL_TWO_HAZARD.radius * pulse, 0, Math.PI * 2);
+    context.fill();
+    context.shadowBlur = 0;
+    context.fillStyle = "#fff2dd";
+    context.beginPath();
+    context.arc(0, 0, 2, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+
+    drawText("MOVING ARC", hazard.x, hazard.y - 27, 5.5, "#ffab82", {
+      weight: 750,
+      align: "center",
+      spacing: 0.6,
+    });
+  }
+
   function drawOperator() {
     if (!isGameActive()) return;
 
@@ -2965,7 +3340,7 @@
 
   function update(deltaTime) {
     if (!state.paused) state.elapsed += deltaTime;
-    if (state.completed && state.currentLevel === 1) {
+    if (state.completed && state.currentLevel <= 2) {
       updateEnergyEffects(deltaTime);
       return;
     }
@@ -2976,6 +3351,7 @@
     updateOutputChutes(deltaTime);
     updateDoors(deltaTime);
     updateFirstLevelTutorial();
+    updateLevelTwoMission();
     updateEnergyEffects(deltaTime);
   }
 
@@ -2997,6 +3373,7 @@
     drawThermalCell();
     drawThermopileArrays();
     drawCoolingEmbers();
+    drawLevelTwoHazard();
     drawOperator();
     drawEnergyEffects();
   }

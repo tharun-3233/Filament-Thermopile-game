@@ -82,7 +82,7 @@
                   <span class="level-number">01</span><span class="level-copy"><strong>THE FIRST FILAMENT</strong><small>GUIDED LAB RUN · EASY</small></span><span class="level-access"></span>
                 </button>
                 <button class="level-card" type="button" data-level="2">
-                  <span class="level-number">02</span><span class="level-copy"><strong>CRYO CROSSING</strong><small>5 FILAMENTS · INTERMEDIATE</small></span><span class="level-access"></span>
+                  <span class="level-number">02</span><span class="level-copy"><strong>DUAL CHUTE CHALLENGE</strong><small>MULTI-ROOM PUZZLE · MEDIUM</small></span><span class="level-access"></span>
                 </button>
                 <button class="level-card" type="button" data-level="3">
                   <span class="level-number">03</span><span class="level-copy"><strong>CORE CASCADE</strong><small>8 FILAMENTS · ADVANCED</small></span><span class="level-access"></span>
@@ -187,10 +187,32 @@
           <p id="tutorial-instruction">Use W A S D or the arrow keys to walk left toward the glowing tungsten thermopile A-01.</p>
           <button id="tutorial-next" class="console-button tutorial-next" type="button" data-action="next" hidden>NEXT SECTOR →</button>
         </section>
+        <section id="level-two-objectives" class="level-objectives" aria-label="Dual Chute Challenge objectives" hidden>
+          <div class="level-objectives-heading">
+            <span>MISSION OBJECTIVES <i aria-hidden="true"></i> DUAL CHUTE CHALLENGE</span>
+            <strong id="level-two-objective-status">PHASE 1 · ENTER THE DISTRIBUTION LAB</strong>
+          </div>
+          <ol class="objective-list">
+            <li data-level-objective><span class="objective-number">01</span><span data-objective-copy>Open D-01 to enter the distribution lab</span><strong data-objective-state>PENDING</strong></li>
+            <li data-level-objective><span class="objective-number">02</span><span data-objective-copy>Balance both chutes and charge each to 24 units</span><strong data-objective-state>PENDING</strong></li>
+            <li data-level-objective><span class="objective-number">03</span><span data-objective-copy>Open D-02 after both outputs are charged</span><strong data-objective-state>PENDING</strong></li>
+            <li data-level-objective><span class="objective-number">04</span><span data-objective-copy>Cross the airlock and reach extraction</span><strong data-objective-state>PENDING</strong></li>
+          </ol>
+          <button id="level-two-next" class="console-button level-two-next" type="button" data-action="next" hidden>NEXT SECTOR →</button>
+        </section>
         <section class="output-chutes" aria-label="Competing thermal output chutes">
           <div class="output-chutes-heading">
             <span>COMPETING OUTPUT CHUTES</span>
             <span id="output-balance-status" class="output-balance-status">SUPPLY BALANCED · 40% MIN EACH</span>
+          </div>
+          <div class="balance-readout">
+            <div class="balance-meter" role="img" aria-label="Chute A allocation; the highlighted range is 40 to 60 percent">
+              <span class="balance-target" aria-hidden="true"></span>
+              <span id="balance-meter-fill" class="balance-meter-fill"></span>
+              <span class="balance-center-mark" aria-hidden="true"></span>
+            </div>
+            <span id="balance-meter-value">A 50% / B 50%</span>
+            <small>TARGET WINDOW 40–60% · 50/50 OPTIMAL</small>
           </div>
           <div class="output-chute-list">
             <article class="output-chute" data-output-chute="A">
