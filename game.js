@@ -31,6 +31,7 @@
     nearbyDoorId: null,
     outputChutes: [],
     outputEffectTimer: 0,
+    anodeHudTimer: 0,
     player: {
       x: 298,
       y: 458,
@@ -200,8 +201,44 @@
     ],
   ];
   const OUTPUT_CHUTE_LAYOUTS = [
-    { id: "A", name: "OUTPUT CHUTE A", energyRequirement: 24, allocation: 50, x: 470, y: 458 },
-    { id: "B", name: "OUTPUT CHUTE B", energyRequirement: 24, allocation: 50, x: 630, y: 458 },
+    {
+      id: "A",
+      name: "OUTPUT CHUTE A",
+      energyRequirement: 24,
+      allocation: 50,
+      x: 470,
+      y: 458,
+      anode: {
+        id: "GA-01",
+        safeTemperatureLimit: 80,
+        warningTemperature: 70,
+        dangerLimit: 100,
+        coolingRate: 8,
+        flowThreshold: 4,
+        heatingBaseRate: 18,
+        heatingFlowMultiplier: 20,
+        affectedArrayIds: [],
+      },
+    },
+    {
+      id: "B",
+      name: "OUTPUT CHUTE B",
+      energyRequirement: 24,
+      allocation: 50,
+      x: 630,
+      y: 458,
+      anode: {
+        id: "GA-02",
+        safeTemperatureLimit: 80,
+        warningTemperature: 70,
+        dangerLimit: 100,
+        coolingRate: 8,
+        flowThreshold: 4,
+        heatingBaseRate: 18,
+        heatingFlowMultiplier: 20,
+        affectedArrayIds: ["A-02"],
+      },
+    },
   ];
   const OUTPUT_CHUTE_MINIMUM_ALLOCATION = 40;
   const OUTPUT_CHUTE_TOTAL_RATE = 8;
@@ -305,9 +342,20 @@
   function createOutputChutes() {
     return OUTPUT_CHUTE_LAYOUTS.map((layout) => ({
       ...layout,
+      anode: {
+        ...layout.anode,
+        temperature: 30,
+        overheated: false,
+      },
       energy: 0,
       active: false,
     }));
+  }
+
+  function isArrayDisabledByAnode(arrayId) {
+    return state.outputChutes.some((chute) => (
+      chute.anode.overheated && chute.anode.affectedArrayIds.includes(arrayId)
+    ));
   }
 
   function hasBalancedOutputSupply() {
@@ -319,6 +367,11 @@
   }
 
   function getOutputLockReason() {
+    const overheated = state.outputChutes.filter((chute) => chute.anode.overheated);
+    if (overheated.length) {
+      return `${overheated.map((chute) => `ANODE ${chute.anode.id}`).join(" + ")} OVERHEATED — WAIT BELOW SAFE LIMIT`;
+    }
+
     const underpowered = state.outputChutes.filter(
       (chute) => chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION,
     );
@@ -367,9 +420,16 @@
       const allocationValue = card.querySelector("[data-output-allocation]");
       const stateLabel = card.querySelector("[data-output-state]");
       const toggleButton = card.querySelector("[data-output-toggle]");
+      const anode = chute.anode;
+      const anodeMeter = card.querySelector("[data-anode-meter]");
+      const anodeFill = card.querySelector("[data-anode-fill]");
+      const anodeTemperature = card.querySelector("[data-anode-temperature]");
+      const anodeStatus = card.querySelector("[data-anode-status]");
       const isUnderpowered = chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION;
       const isFull = chute.energy >= chute.energyRequirement;
-      const status = isUnderpowered
+      const status = anode.overheated
+        ? "ANODE OVERHEAT · DISABLED"
+        : isUnderpowered
         ? "UNDERPOWERED"
         : isFull
           ? chute.active ? "ACTIVE · CHARGED" : "CHARGED · STANDBY"
@@ -379,12 +439,27 @@
 
       meter.setAttribute("aria-valuenow", String(Math.floor(chute.energy)));
       fill.style.width = `${(chute.energy / chute.energyRequirement) * 100}%`;
+      anodeMeter.setAttribute("aria-valuenow", String(Math.floor(anode.temperature)));
+      anodeFill.style.width = `${(anode.temperature / anode.dangerLimit) * 100}%`;
+      anodeTemperature.textContent = `${Math.floor(anode.temperature)}°C`;
+      anodeStatus.textContent = anode.overheated
+        ? `OVERHEATED · ${[`CHUTE ${chute.id}`, ...anode.affectedArrayIds.map((id) => `ARRAY ${id}`)].join(" + ")} OFFLINE`
+        : anode.temperature >= anode.safeTemperatureLimit
+          ? "HOT · REDUCE ENERGY FLOW"
+          : anode.temperature >= anode.warningTemperature
+            ? "WARNING · REDUCE ENERGY FLOW"
+            : chute.active && !isUnderpowered && !isFull
+              ? "GLASS STABLE · FLOW ACTIVE"
+              : "GLASS STABLE";
       energyValue.textContent = `${Math.floor(chute.energy)} / ${chute.energyRequirement}`;
       allocationValue.textContent = `${chute.allocation}%`;
       stateLabel.textContent = status;
       card.classList.toggle("output-underpowered", isUnderpowered);
-      card.classList.toggle("output-active", chute.active && !isUnderpowered);
-      toggleButton.textContent = chute.active ? "DEACTIVATE" : "ACTIVATE";
+      card.classList.toggle("output-active", chute.active && !isUnderpowered && !anode.overheated);
+      card.classList.toggle("anode-warning", !anode.overheated && anode.temperature >= anode.warningTemperature);
+      card.classList.toggle("anode-critical", anode.overheated);
+      toggleButton.disabled = anode.overheated;
+      toggleButton.textContent = anode.overheated ? "COOLING" : chute.active ? "DEACTIVATE" : "ACTIVATE";
       toggleButton.setAttribute("aria-pressed", String(chute.active));
     });
   }
@@ -412,6 +487,10 @@
   function toggleOutputChute(chuteId) {
     const chute = state.outputChutes.find((output) => output.id === chuteId);
     if (!chute) throw new Error(`Unknown output chute: ${chuteId}`);
+    if (chute.anode.overheated) {
+      operatorStatus.textContent = `ANODE ${chute.anode.id} OVERHEATED — WAIT BELOW ${chute.anode.safeTemperatureLimit}°C`;
+      return;
+    }
     chute.active = !chute.active;
     updateOutputHud();
     operatorStatus.textContent = chute.active
@@ -424,20 +503,66 @@
     if (!isGameActive() || state.paused) return;
 
     let transferredTotal = 0;
+    let anodeStateChanged = false;
     state.outputChutes.forEach((chute) => {
-      if (!chute.active || chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION
-        || state.player.energy <= 0 || chute.energy >= chute.energyRequirement) return;
+      const anode = chute.anode;
+      const previousTemperature = anode.temperature;
+      let transferred = 0;
 
-      const transferred = Math.min(
-        state.player.energy,
-        chute.energyRequirement - chute.energy,
-        OUTPUT_CHUTE_TOTAL_RATE * (chute.allocation / 100) * deltaTime,
+      if (!anode.overheated && chute.active
+        && chute.allocation >= OUTPUT_CHUTE_MINIMUM_ALLOCATION
+        && state.player.energy > 0 && chute.energy < chute.energyRequirement) {
+        transferred = Math.min(
+          state.player.energy,
+          chute.energyRequirement - chute.energy,
+          OUTPUT_CHUTE_TOTAL_RATE * (chute.allocation / 100) * deltaTime,
+        );
+        if (transferred > 0) {
+          chute.energy = Math.min(chute.energyRequirement, chute.energy + transferred);
+          state.player.energy = Math.max(0, state.player.energy - transferred);
+          transferredTotal += transferred;
+        }
+      }
+
+      const flowRate = deltaTime > 0 ? transferred / deltaTime : 0;
+      const heatRate = flowRate > anode.flowThreshold
+        ? anode.heatingBaseRate + (flowRate - anode.flowThreshold) * anode.heatingFlowMultiplier
+        : 0;
+      anode.temperature = Math.max(
+        30,
+        anode.temperature + (heatRate - anode.coolingRate) * deltaTime,
       );
-      if (transferred <= 0) return;
 
-      chute.energy = Math.min(chute.energyRequirement, chute.energy + transferred);
-      state.player.energy = Math.max(0, state.player.energy - transferred);
-      transferredTotal += transferred;
+      if (!anode.overheated && previousTemperature < anode.warningTemperature
+        && anode.temperature >= anode.warningTemperature) {
+        operatorStatus.textContent = `WARNING — ANODE ${anode.id} AT ${Math.floor(anode.temperature)}°C · REDUCE OUTPUT FLOW`;
+        playTone(480, 0.16);
+      }
+
+      if (!anode.overheated && anode.temperature >= anode.dangerLimit) {
+        anode.temperature = anode.dangerLimit;
+        anode.overheated = true;
+        chute.active = false;
+        anodeStateChanged = true;
+        anode.affectedArrayIds.forEach((arrayId) => {
+          const array = THERMOPILE_ARRAYS.find((source) => source.id === arrayId);
+          if (array) array.active = false;
+          if (state.activeArrayId === arrayId) {
+            state.activeArrayId = null;
+            state.chargingArrayId = null;
+          }
+        });
+        const disabledEquipment = anode.affectedArrayIds.length
+          ? ` AND ARRAY ${anode.affectedArrayIds.join(" / ")}`
+          : "";
+        operatorStatus.textContent = `CRITICAL — ANODE ${anode.id} OVERHEATED · CHUTE ${chute.id}${disabledEquipment} OFFLINE`;
+        playTone(180, 0.34);
+      } else if (anode.overheated && anode.temperature <= anode.safeTemperatureLimit) {
+        anode.overheated = false;
+        anodeStateChanged = true;
+        operatorStatus.textContent = `ANODE ${anode.id} COOLED — OUTPUT CHUTE ${chute.id} READY TO REACTIVATE`;
+        playTone(620, 0.12);
+      }
     });
 
     if (transferredTotal > 0) {
@@ -450,8 +575,13 @@
           addEnergyEffect("transfer", transferredTotal * (chute.allocation / 100), chute.x, chute.y);
         });
       }
-      updateOutputHud();
       updateEnergyHud();
+    }
+
+    state.anodeHudTimer += deltaTime;
+    if (anodeStateChanged || state.anodeHudTimer >= 0.12) {
+      state.anodeHudTimer = 0;
+      updateOutputHud();
     }
   }
 
@@ -741,7 +871,12 @@
 
     state.nearbyArrayId = nearbyArray?.id ?? null;
 
-    if (activeArray && activeArray.energy > 0) {
+    if (activeArray && isArrayDisabledByAnode(activeArray.id)) {
+      activeArray.active = false;
+      state.activeArrayId = null;
+      state.chargingArrayId = null;
+      operatorStatus.textContent = `ARRAY ${activeArray.id} DISABLED — GLASS ANODE COOLING`;
+    } else if (activeArray && activeArray.energy > 0) {
       const distance = Math.hypot(player.x - activeArray.x, player.y - activeArray.y);
       if (distance <= activeArray.collectionRange && player.energy < player.maxEnergy) {
         const transferred = Math.min(
@@ -1297,6 +1432,7 @@
     state.outputChutes = createOutputChutes();
     state.nearbyDoorId = null;
     state.outputEffectTimer = 0;
+    state.anodeHudTimer = 0;
     state.thermopileActive = false;
     state.charging = false;
     THERMOPILE_ARRAYS.forEach((array) => {
@@ -1445,6 +1581,14 @@
 
     const nearbyArray = findNearbyThermopileArray();
     if (nearbyArray) {
+      if (isArrayDisabledByAnode(nearbyArray.id)) {
+        const lockingAnode = state.outputChutes.find(
+          (chute) => chute.anode.overheated && chute.anode.affectedArrayIds.includes(nearbyArray.id),
+        )?.anode;
+        operatorStatus.textContent = `ARRAY ${nearbyArray.id} OFFLINE — ANODE ${lockingAnode?.id ?? "UNKNOWN"} MUST COOL`;
+        return;
+      }
+
       if (nearbyArray.energy <= 0) {
         operatorStatus.textContent = `ARRAY ${nearbyArray.id} DEPLETED — NO STORED ENERGY`;
         return;
@@ -2005,11 +2149,44 @@
     state.outputChutes.forEach((chute) => {
       const color = chute.id === "A" ? "#ffae67" : "#68dce5";
       const underpowered = chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION;
-      const indicatorColor = underpowered ? "#ff765f" : chute.active ? color : "#4e686b";
+      const anode = chute.anode;
+      const flashing = anode.overheated && Math.floor(state.elapsed * 9) % 2 === 0;
+      const indicatorColor = flashing
+        ? "#ff3038"
+        : anode.overheated
+          ? "#a73540"
+          : underpowered ? "#ff765f" : chute.active ? color : "#4e686b";
       const x = chute.x - 39;
       const y = chute.y - 20;
 
       context.save();
+      const glassTop = chute.y - 45;
+      const glassHeight = 20;
+      const glassFillHeight = glassHeight * Math.min(1, anode.temperature / anode.dangerLimit);
+      const glassGradient = context.createLinearGradient(chute.x - 8, glassTop, chute.x + 8, glassTop);
+      glassGradient.addColorStop(0, "rgb(79 171 181 / 24%)");
+      glassGradient.addColorStop(0.45, "rgb(226 255 246 / 44%)");
+      glassGradient.addColorStop(1, "rgb(54 111 126 / 35%)");
+      context.shadowColor = indicatorColor;
+      context.shadowBlur = anode.overheated || anode.temperature >= anode.warningTemperature ? 14 : 8;
+      roundedRect(chute.x - 8, glassTop, 16, glassHeight, 7, glassGradient, indicatorColor);
+      context.shadowBlur = 0;
+      roundedRect(
+        chute.x - 4,
+        glassTop + glassHeight - glassFillHeight,
+        8,
+        glassFillHeight,
+        3,
+        indicatorColor,
+      );
+      context.fillStyle = "rgb(235 255 252 / 68%)";
+      context.fillRect(chute.x - 5, glassTop + 3, 1, 8);
+      drawText(`${anode.id} ${Math.floor(anode.temperature)}°`, chute.x, glassTop - 4, 5, indicatorColor, {
+        weight: 700,
+        align: "center",
+        spacing: 0.3,
+      });
+
       roundedRect(x, y, 78, 40, 4, "#101c21", "#344d51");
       context.shadowColor = indicatorColor;
       context.shadowBlur = chute.active && !underpowered ? 10 : 4;
@@ -2184,11 +2361,14 @@
       const distance = Math.hypot(state.player.x - array.x, state.player.y - array.y);
       const inRange = isGameActive() && distance <= array.collectionRange;
       const isCharging = state.chargingArrayId === array.id;
-      const active = array.active;
+      const anodeLocked = isArrayDisabledByAnode(array.id);
+      const active = array.active && !anodeLocked;
       const pulse = 0.82 + (Math.sin(state.elapsed * (active ? 8 : 2) + index) + 1) * 0.09;
       const filamentGlow = active ? (isCharging ? 26 : 17) : 5;
-      const labelColor = array.energy <= 0 ? "#738589" : isCharging ? "#ffd78c" : active ? "#ffb36b" : "#8a9b97";
-      const status = array.energy <= 0
+      const labelColor = anodeLocked ? "#ff6570" : array.energy <= 0 ? "#738589" : isCharging ? "#ffd78c" : active ? "#ffb36b" : "#8a9b97";
+      const status = anodeLocked
+        ? "ANODE LOCKOUT"
+        : array.energy <= 0
         ? "DEPLETED"
         : isCharging
           ? "CHARGING"
@@ -2272,7 +2452,13 @@
         "#849795",
         { weight: 600, align: "center", spacing: 0.2 },
       );
-      if (inRange && !active && array.energy > 0) {
+      if (anodeLocked) {
+        drawText("GLASS ANODE COOLING", array.x, array.y + 39, 5.5, "#ff6972", {
+          weight: 700,
+          align: "center",
+          spacing: 0.5,
+        });
+      } else if (inRange && !active && array.energy > 0) {
         drawText("SPACE TO ACTIVATE", array.x, array.y + 39, 5.5, "#ffe0a2", {
           weight: 700,
           align: "center",

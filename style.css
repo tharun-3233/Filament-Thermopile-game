@@ -937,6 +937,81 @@ h1 span {
   transition: width 180ms ease;
 }
 
+.anode-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  color: #b7cfca;
+  font-size: 0.48rem;
+  letter-spacing: 0.07em;
+}
+
+.anode-readout > span {
+  display: grid;
+  gap: 0.18rem;
+}
+
+.anode-readout small {
+  color: #6f9c99;
+  font-size: 0.43rem;
+  letter-spacing: 0.04em;
+}
+
+.anode-readout > strong {
+  color: #a9e3da;
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.anode-meter {
+  height: 0.38rem;
+  overflow: hidden;
+  border: 1px solid #293f43;
+  background:
+    linear-gradient(90deg, transparent 0 69%, rgb(255 201 103 / 32%) 69% 71%, transparent 71% 99%, rgb(255 83 77 / 65%) 99%),
+    #101f24;
+}
+
+.anode-meter-fill {
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: linear-gradient(90deg, #4baca3, #69d7bd);
+  box-shadow: 0 0 9px rgb(89 231 196 / 55%);
+  transition: width 120ms linear, background 120ms linear;
+}
+
+.anode-warning {
+  border-color: #b88749;
+}
+
+.anode-warning .anode-meter-fill {
+  background: linear-gradient(90deg, #e3a34b, #ffcc69);
+  box-shadow: 0 0 10px rgb(255 187 86 / 70%);
+}
+
+.anode-warning .anode-readout small {
+  color: #ffd078;
+}
+
+.anode-critical {
+  border-color: #ff3948;
+  box-shadow: inset 0 0 20px rgb(255 39 52 / 24%), 0 0 12px rgb(255 46 58 / 26%);
+  animation: anode-alert 0.42s steps(2, start) infinite;
+}
+
+.anode-critical .anode-meter-fill {
+  background: linear-gradient(90deg, #b82232, #ff3344);
+  box-shadow: 0 0 12px rgb(255 37 51 / 85%);
+}
+
+.anode-critical .anode-readout small,
+.anode-critical .anode-readout > strong,
+.anode-critical .output-chute-title span {
+  color: #ff5962;
+}
+
 .output-chute-readout {
   color: #668387;
   font-size: 0.48rem;
@@ -970,6 +1045,12 @@ h1 span {
 .output-chute-controls button:focus-visible {
   border-color: var(--output-color);
   color: #e7f2ef;
+}
+
+.output-chute-controls button:disabled {
+  border-color: #74353a;
+  color: #ff7379;
+  cursor: not-allowed;
 }
 
 .output-adjust {
@@ -1450,6 +1531,19 @@ h1 span {
   75%,
   100% {
     transform: translateX(120%);
+  }
+}
+
+@keyframes anode-alert {
+  0%,
+  100% {
+    border-color: #ff3948;
+    background-color: rgb(91 20 29 / 18%);
+  }
+
+  50% {
+    border-color: #ff9a61;
+    background-color: rgb(151 36 39 / 38%);
   }
 }
 

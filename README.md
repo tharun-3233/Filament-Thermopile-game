@@ -92,6 +92,23 @@ second doors require both chutes active, balanced, and fully charged before
 their normal door energy cost can be transferred. Output charge and allocation
 reset when restarting or entering a sector.
 
+## Glass anode overheating
+
+Each output chute routes energy through a glass anode (GA-01 or GA-02). Its
+temperature meter shows the current temperature; 70°C triggers a clear warning,
+80°C is the safe limit, and 100°C is critical. Flow above 4 units/sec heats the
+anode at `18 + (flow - 4) × 20` °C/sec while the glass cools at 8°C/sec. The
+balanced 50/50 split supplies 4 units/sec to each chute and stays cool; a
+60/40 split overheats the more heavily loaded anode if maintained. This lets
+the player avoid overheating by balancing supply, deactivating a chute, or
+waiting for its glass to cool.
+
+At 100°C, the anode flashes red and shuts down its output chute. GA-02 also
+temporarily disables the nearby A-02 tungsten array. Equipment becomes
+available again once the anode cools below 80°C; reactivate a chute manually
+after recovery. The temperature, warning state, and cooling response are shown
+in both the HUD and the glass-anode visuals in the lab.
+
 ## Tungsten thermopile arrays
 
 Approach one of the three glowing floor arrays and press **Space** to activate

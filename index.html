@@ -98,7 +98,7 @@
               <h2 id="how-to-title">HOW TO <span>PLAY</span></h2>
               <div class="instruction-list">
                 <p><b>01</b><span><strong>MOVE THE ENGINEER</strong><small>Use WASD or the arrow keys to walk around the laboratory.</small></span></p>
-                <p><b>02</b><span><strong>CHARGE & OPERATE</strong><small>Stand on the thermal cell to recharge. Balance and activate both output chutes in the energy HUD; use E at a door panel and Space at nearby arrays or embers.</small></span></p>
+                <p><b>02</b><span><strong>CHARGE & OPERATE</strong><small>Stand on the thermal cell to recharge. Balance and activate both output chutes in the energy HUD; reduce flow if a glass anode warns. Use E at a door panel and Space at nearby arrays or embers.</small></span></p>
                 <p><b>03</b><span><strong>ROUTE THE ENERGY</strong><small>Rotate conduit tiles to connect the cyan inlet to the thermal outlet. A completed route transfers 10 energy.</small></span></p>
                 <p><b>04</b><span><strong>STABILIZE THE CORE</strong><small>R restarts the sector; Esc pauses. Complete the route to unlock the next sector.</small></span></p>
               </div>
@@ -192,6 +192,13 @@
               <div class="output-meter" data-output-meter role="meter" aria-label="Output Chute A stored thermal energy" aria-valuemin="0" aria-valuemax="24" aria-valuenow="0">
                 <span class="output-meter-fill" data-output-fill></span>
               </div>
+              <div class="anode-readout">
+                <span><strong>GLASS ANODE GA-01</strong><small data-anode-status>GLASS STABLE</small></span>
+                <strong data-anode-temperature>30°C</strong>
+              </div>
+              <div class="anode-meter" data-anode-meter role="meter" aria-label="Glass Anode GA-01 temperature" aria-valuemin="30" aria-valuemax="100" aria-valuenow="30">
+                <span class="anode-meter-fill" data-anode-fill></span>
+              </div>
               <div class="output-chute-readout">
                 <span>STORED <strong data-output-energy>0 / 24</strong></span>
                 <span>SUPPLY <strong data-output-allocation>50%</strong></span>
@@ -210,6 +217,13 @@
               <div class="output-meter" data-output-meter role="meter" aria-label="Output Chute B stored thermal energy" aria-valuemin="0" aria-valuemax="24" aria-valuenow="0">
                 <span class="output-meter-fill" data-output-fill></span>
               </div>
+              <div class="anode-readout">
+                <span><strong>GLASS ANODE GA-02</strong><small data-anode-status>GLASS STABLE</small></span>
+                <strong data-anode-temperature>30°C</strong>
+              </div>
+              <div class="anode-meter" data-anode-meter role="meter" aria-label="Glass Anode GA-02 temperature" aria-valuemin="30" aria-valuemax="100" aria-valuenow="30">
+                <span class="anode-meter-fill" data-anode-fill></span>
+              </div>
               <div class="output-chute-readout">
                 <span>STORED <strong data-output-energy>0 / 24</strong></span>
                 <span>SUPPLY <strong data-output-allocation>50%</strong></span>
@@ -221,7 +235,7 @@
               </div>
             </article>
           </div>
-          <p class="output-chute-hint">40% minimum supply per active chute · 8 energy/sec shared throughput · 24 energy required each</p>
+          <p class="output-chute-hint">40% minimum supply each · 8 energy/sec shared flow · 24 energy each · above 4/sec heats glass</p>
         </section>
         <div class="puzzle-board-wrap">
           <span class="route-terminal inlet-terminal"><i></i> INLET</span>
