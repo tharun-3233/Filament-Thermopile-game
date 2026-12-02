@@ -32,6 +32,7 @@
     outputChutes: [],
     outputEffectTimer: 0,
     anodeHudTimer: 0,
+    firstLevelTutorialStage: 0,
     player: {
       x: 298,
       y: 458,
@@ -82,7 +83,8 @@
   const OPPOSITE_DIRECTION = { N: "S", E: "W", S: "N", W: "E" };
   const LEVELS = [
     {
-      title: "First Ignition",
+      title: "The First Filament",
+      difficulty: "Easy",
       cells: [
         { row: 1, column: 0, shape: "straight", solution: 1, rotation: 0 },
         { row: 1, column: 1, shape: "straight", solution: 1, rotation: 3 },
@@ -127,26 +129,14 @@
     [
       {
         id: "D-01",
-        name: "AUXILIARY BULKHEAD",
-        x: 310,
+        name: "AUXILIARY DOOR",
+        x: 560,
         y: 430,
         width: 36,
         height: 150,
         energyRequirement: 8,
         continuousEnergyRate: 0,
         closeDelay: 0,
-      },
-      {
-        id: "D-02",
-        name: "TUNGSTEN ACCESS",
-        x: 780,
-        y: 430,
-        width: 30,
-        height: 150,
-        energyRequirement: 12,
-        continuousEnergyRate: 2,
-        closeDelay: 3,
-        requiresOutputBalance: true,
       },
     ],
     [
@@ -242,6 +232,29 @@
   ];
   const OUTPUT_CHUTE_MINIMUM_ALLOCATION = 40;
   const OUTPUT_CHUTE_TOTAL_RATE = 8;
+  const EXTRACTION_PORTAL = { x: 930, y: 458, radius: 34 };
+  const FIRST_LEVEL_TUTORIAL = [
+    {
+      title: "01 / MOVEMENT",
+      instruction: "Use W A S D or the arrow keys to walk left toward the glowing tungsten thermopile A-01.",
+    },
+    {
+      title: "02 / THERMOPILE",
+      instruction: "Stand near A-01 and press SPACE to activate it. Its stored heat will flow into your energy meter.",
+    },
+    {
+      title: "03 / RECHARGE",
+      instruction: "Orange E-01 and E-02 embers are optional reserves: approach one and press SPACE. Then stand on the cyan thermal cell until your energy is at least 90.",
+    },
+    {
+      title: "04 / AUXILIARY DOOR",
+      instruction: "Walk to the single illuminated door panel and press E to spend 8 energy and open the passage.",
+    },
+    {
+      title: "05 / EXTRACTION",
+      instruction: "Walk through the open door and reach the glowing extraction portal at the far end of the lab.",
+    },
+  ];
   const THERMAL_CELL = { x: 390, y: 458, radius: 52 };
   const COOLING_EMBERS = [
     {
@@ -337,6 +350,57 @@
       animationProgress: 0,
       closeTimer: 0,
     }));
+  }
+
+  function getAvailableThermopileArrays() {
+    return state.currentLevel === 1 ? THERMOPILE_ARRAYS.slice(0, 1) : THERMOPILE_ARRAYS;
+  }
+
+  function getAvailableCoolingEmbers() {
+    return state.currentLevel === 1 ? COOLING_EMBERS.slice(0, 2) : COOLING_EMBERS;
+  }
+
+  function setFirstLevelTutorialStage(stage) {
+    state.firstLevelTutorialStage = stage;
+    const tutorial = FIRST_LEVEL_TUTORIAL[stage];
+    if (!tutorial) return;
+    document.querySelector("#tutorial-step").textContent = tutorial.title;
+    document.querySelector("#tutorial-instruction").textContent = tutorial.instruction;
+    document.querySelector("#tutorial-progress").textContent = `${stage + 1} / ${FIRST_LEVEL_TUTORIAL.length}`;
+    operatorStatus.textContent = tutorial.title;
+    playTone(540 + stage * 35, 0.1);
+  }
+
+  function updateFirstLevelTutorial() {
+    if (!isGameActive() || state.paused || state.completed || state.currentLevel !== 1) return;
+
+    const array = THERMOPILE_ARRAYS[0];
+    const door = state.doors[0];
+    const distanceToArray = Math.hypot(state.player.x - array.x, state.player.y - array.y);
+    const distanceToThermalCell = Math.hypot(
+      state.player.x - THERMAL_CELL.x,
+      state.player.y - THERMAL_CELL.y,
+    );
+    const distanceToPortal = Math.hypot(
+      state.player.x - EXTRACTION_PORTAL.x,
+      state.player.y - EXTRACTION_PORTAL.y,
+    );
+
+    if (state.firstLevelTutorialStage === 0 && distanceToArray <= array.collectionRange) {
+      setFirstLevelTutorialStage(1);
+    } else if (state.firstLevelTutorialStage === 1
+      && (state.chargingArrayId === array.id || array.active && array.energy < array.capacity)) {
+      setFirstLevelTutorialStage(2);
+    } else if (state.firstLevelTutorialStage === 2
+      && distanceToThermalCell <= THERMAL_CELL.radius && state.player.energy >= 90) {
+      setFirstLevelTutorialStage(3);
+    } else if (state.firstLevelTutorialStage === 3
+      && door && (door.state === "opening" || door.state === "open")) {
+      setFirstLevelTutorialStage(4);
+    } else if (state.firstLevelTutorialStage === 4
+      && door?.state === "open" && distanceToPortal <= EXTRACTION_PORTAL.radius) {
+      completeLevel();
+    }
   }
 
   function createOutputChutes() {
@@ -500,7 +564,7 @@
   }
 
   function updateOutputChutes(deltaTime) {
-    if (!isGameActive() || state.paused) return;
+    if (!isGameActive() || state.paused || state.currentLevel === 1) return;
 
     let transferredTotal = 0;
     let anodeStateChanged = false;
@@ -694,10 +758,10 @@
         ? total + OUTPUT_CHUTE_TOTAL_RATE * (chute.allocation / 100)
         : total
     ), 0);
-    const activeArray = THERMOPILE_ARRAYS.find((array) => array.id === state.activeArrayId);
-    const nearbyArray = THERMOPILE_ARRAYS.find((array) => array.id === state.nearbyArrayId);
-    const activeEmber = COOLING_EMBERS.find((ember) => ember.id === state.activeEmberId);
-    const nearbyEmber = COOLING_EMBERS.find((ember) => ember.id === state.nearbyEmberId);
+    const activeArray = getAvailableThermopileArrays().find((array) => array.id === state.activeArrayId);
+    const nearbyArray = getAvailableThermopileArrays().find((array) => array.id === state.nearbyArrayId);
+    const activeEmber = getAvailableCoolingEmbers().find((ember) => ember.id === state.activeEmberId);
+    const nearbyEmber = getAvailableCoolingEmbers().find((ember) => ember.id === state.nearbyEmberId);
     const nearbyDoor = state.doors.find((door) => door.id === state.nearbyDoorId);
     const suppliedDoor = state.doors.find((door) => door.state === "open" && door.continuousEnergyRate > 0 && player.energy > 0
       && Math.hypot(player.x - (door.x + door.width / 2), player.y - (door.y + door.height / 2)) <= 76);
@@ -838,7 +902,7 @@
 
   function findNearbyThermopileArray() {
     const player = state.player;
-    return THERMOPILE_ARRAYS
+    return getAvailableThermopileArrays()
       .map((array) => ({
         array,
         distance: Math.hypot(player.x - array.x, player.y - array.y),
@@ -849,7 +913,7 @@
 
   function findNearbyCoolingEmber() {
     const player = state.player;
-    return COOLING_EMBERS
+    return getAvailableCoolingEmbers()
       .map((ember) => ({
         ember,
         distance: Math.hypot(player.x - ember.x, player.y - ember.y),
@@ -865,7 +929,7 @@
     const previousNearbyArrayId = state.nearbyArrayId;
     const previousChargingArrayId = state.chargingArrayId;
     const nearbyArray = findNearbyThermopileArray();
-    const activeArray = THERMOPILE_ARRAYS.find((array) => array.id === state.activeArrayId);
+    const activeArray = getAvailableThermopileArrays().find((array) => array.id === state.activeArrayId);
     let energyChanged = false;
     let chargingArray = null;
 
@@ -905,7 +969,7 @@
       if (chargingArray) {
         operatorStatus.textContent = `ARRAY ${chargingArray.id} CHARGING — +${chargingArray.collectionRate} ENERGY / SEC`;
       } else if (previousChargingArrayId) {
-        const stoppedArray = THERMOPILE_ARRAYS.find((array) => array.id === previousChargingArrayId);
+        const stoppedArray = getAvailableThermopileArrays().find((array) => array.id === previousChargingArrayId);
         operatorStatus.textContent = stoppedArray?.energy === 0
           ? `ARRAY ${previousChargingArrayId} DEPLETED — NO STORED ENERGY`
           : player.energy >= player.maxEnergy
@@ -950,14 +1014,14 @@
     const previousNearbyEmberId = state.nearbyEmberId;
     const previousChargingEmberId = state.chargingEmberId;
     const nearbyEmber = findNearbyCoolingEmber();
-    const activeEmber = COOLING_EMBERS.find((ember) => ember.id === state.activeEmberId);
+    const activeEmber = getAvailableCoolingEmbers().find((ember) => ember.id === state.activeEmberId);
     let energyChanged = false;
     let chargingEmber = null;
     let stateChanged = false;
 
     state.nearbyEmberId = nearbyEmber?.id ?? null;
 
-    COOLING_EMBERS.forEach((ember) => {
+    getAvailableCoolingEmbers().forEach((ember) => {
       if (!ember.depleted) return;
 
       if (ember.cooldownRemaining > 0) {
@@ -1032,7 +1096,7 @@
       if (chargingEmber) {
         operatorStatus.textContent = `EMBER ${chargingEmber.id} HARVESTING — +${chargingEmber.collectionRate} ENERGY / SEC`;
       } else if (previousChargingEmberId && !stateChanged) {
-        const stoppedEmber = COOLING_EMBERS.find((ember) => ember.id === previousChargingEmberId);
+        const stoppedEmber = getAvailableCoolingEmbers().find((ember) => ember.id === previousChargingEmberId);
         operatorStatus.textContent = player.energy >= player.maxEnergy
           ? `ENERGY CAPACITY REACHED — EMBER ${previousChargingEmberId} PAUSED`
           : stoppedEmber?.depleted
@@ -1330,7 +1394,14 @@
 
   function completeLevel() {
     if (state.completed) return;
-    if (!spendEnergy(ROUTE_TRANSFER_COST, "core transfer", "transfer")) {
+    if (state.currentLevel === 1) {
+      const doorOpen = state.doors[0]?.state === "open";
+      const atPortal = Math.hypot(
+        state.player.x - EXTRACTION_PORTAL.x,
+        state.player.y - EXTRACTION_PORTAL.y,
+      ) <= EXTRACTION_PORTAL.radius;
+      if (!doorOpen || !atPortal) return;
+    } else if (!spendEnergy(ROUTE_TRANSFER_COST, "core transfer", "transfer")) {
       gameConsole.querySelector(".transfer-button").hidden = false;
       operatorStatus.textContent = `ROUTE ALIGNED — COLLECT ${ROUTE_TRANSFER_COST} ENERGY TO TRANSFER`;
       return;
@@ -1339,8 +1410,19 @@
     state.completed = true;
     gameConsole.querySelector(".transfer-button").hidden = true;
     gameConsole.querySelector(".puzzle-result").dataset.complete = "true";
-    gameConsole.querySelector(".result-message").textContent = "THERMAL ROUTE STABLE — SECTOR COMPLETE";
-    operatorStatus.textContent = `${ROUTE_TRANSFER_COST} ENERGY TRANSFERRED TO THE CORE`;
+    const completionMessage = state.currentLevel === 1
+      ? "EXTRACTION SUCCESSFUL — THE FIRST FILAMENT IS RESTORED"
+      : "THERMAL ROUTE STABLE — SECTOR COMPLETE";
+    gameConsole.querySelector(".result-message").textContent = completionMessage;
+    operatorStatus.textContent = state.currentLevel === 1
+      ? "MISSION COMPLETE — EXTRACTION PORTAL REACHED"
+      : `${ROUTE_TRANSFER_COST} ENERGY TRANSFERRED TO THE CORE`;
+    if (state.currentLevel === 1) {
+      document.querySelector("#tutorial-step").textContent = "MISSION COMPLETE";
+      document.querySelector("#tutorial-instruction").textContent = "Extraction successful. The First Filament is restored and the next sector is now available.";
+      document.querySelector("#tutorial-progress").textContent = "COMPLETE";
+      document.querySelector("#tutorial-next").hidden = false;
+    }
 
     const nextLevel = state.currentLevel + 1;
     if (nextLevel <= LEVELS.length && !state.unlockedLevels.includes(nextLevel)) {
@@ -1362,19 +1444,40 @@
 
     state.currentLevel = levelNumber;
     state.currentPuzzle = JSON.parse(JSON.stringify(LEVELS[levelNumber - 1]));
+    COOLING_EMBERS.find((ember) => ember.id === "E-02").x = levelNumber === 1 ? 830 : 1000;
+    if (levelNumber === 1) {
+      state.player.energy = 36;
+      THERMOPILE_ARRAYS[0].energy = THERMOPILE_ARRAYS[0].capacity;
+    }
     state.completed = false;
     state.paused = false;
     pauseOverlay.hidden = true;
     heldKeys.clear();
     resetOperator();
+    const firstLevel = levelNumber === 1;
+    gameConsole.classList.toggle("first-level-mission", firstLevel);
+    gameConsole.querySelector(".output-chutes").hidden = firstLevel;
+    gameConsole.querySelector(".puzzle-board-wrap").hidden = firstLevel;
+    gameConsole.querySelector(".puzzle-result").hidden = firstLevel;
+    document.querySelector("#tutorial-card").hidden = !firstLevel;
+    document.querySelector("#tutorial-next").hidden = true;
     gameConsole.querySelector(".transfer-button").hidden = true;
     updateEnergyHud();
-    operatorStatus.textContent = "WASD / ARROWS MOVE · BALANCE OUTPUTS IN HUD · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
+    operatorStatus.textContent = firstLevel
+      ? "TUTORIAL 1 / 5 · MOVE LEFT TO THE TUNGSTEN ARRAY"
+      : "WASD / ARROWS MOVE · BALANCE OUTPUTS IN HUD · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
-    gameConsole.querySelector(".puzzle-title").textContent = state.currentPuzzle.title.toUpperCase();
+    gameConsole.querySelector(".puzzle-title").textContent = firstLevel
+      ? `${state.currentPuzzle.title.toUpperCase()} · EASY`
+      : state.currentPuzzle.title.toUpperCase();
+    gameConsole.querySelector(".puzzle-instruction").textContent = firstLevel
+      ? "A guided lab run: collect heat, power the auxiliary door, and reach extraction."
+      : "Rotate conduits and guide the thermal engineer through the lab.";
+    gameConsole.querySelector("[data-action='reset']").textContent = firstLevel ? "RESTART MISSION" : "RESET ROUTE";
     gameConsole.querySelector(".next-level-button").hidden = true;
     setMenuVisibility(false);
     drawPuzzle();
+    if (firstLevel) setFirstLevelTutorialStage(0);
     announce("");
   }
 
@@ -1401,6 +1504,10 @@
         break;
       case "reset":
         if (state.currentPuzzle) {
+          if (state.currentLevel === 1) {
+            restartCurrentLevel();
+            break;
+          }
           state.currentPuzzle.cells.forEach((cell, index) => {
             cell.rotation = LEVELS[state.currentLevel - 1].cells[index].rotation;
           });
@@ -1420,7 +1527,7 @@
   }
 
   function resetOperator() {
-    state.player.x = 298;
+    state.player.x = state.currentLevel === 1 ? 320 : 298;
     state.player.y = 458;
     state.player.velocityX = 0;
     state.player.velocityY = 0;
@@ -1433,6 +1540,7 @@
     state.nearbyDoorId = null;
     state.outputEffectTimer = 0;
     state.anodeHudTimer = 0;
+    state.firstLevelTutorialStage = 0;
     state.thermopileActive = false;
     state.charging = false;
     THERMOPILE_ARRAYS.forEach((array) => {
@@ -1460,6 +1568,10 @@
   function restartCurrentLevel() {
     if (!state.currentPuzzle) return;
     heldKeys.clear();
+    if (state.currentLevel === 1) {
+      state.player.energy = 36;
+      THERMOPILE_ARRAYS[0].energy = THERMOPILE_ARRAYS[0].capacity;
+    }
     state.currentPuzzle.cells.forEach((cell, index) => {
       cell.rotation = LEVELS[state.currentLevel - 1].cells[index].rotation;
     });
@@ -1467,8 +1579,10 @@
     state.paused = false;
     pauseOverlay.hidden = true;
     gameConsole.querySelector(".next-level-button").hidden = true;
+    document.querySelector("#tutorial-next").hidden = true;
     gameConsole.querySelector(".transfer-button").hidden = true;
     resetOperator();
+    if (state.currentLevel === 1) setFirstLevelTutorialStage(0);
     operatorStatus.textContent = "SECTOR RESTARTED — THERMAL ENGINEER READY";
     drawPuzzle();
   }
@@ -1487,6 +1601,17 @@
   }
 
   function isPositionBlocked(x, y) {
+    if (state.currentLevel === 1) {
+      if (x - PLAYER_HALF_WIDTH < ROOM_BOUNDS.left
+        || x + PLAYER_HALF_WIDTH > ROOM_BOUNDS.right
+        || y - PLAYER_HALF_HEIGHT < ROOM_BOUNDS.top
+        || y + PLAYER_HALF_HEIGHT > 488) {
+        return true;
+      }
+
+      return state.doors.some((door) => door.state !== "open" && overlapsRect(x, y, door));
+    }
+
     if (
       x - PLAYER_HALF_WIDTH < ROOM_BOUNDS.left
       || x + PLAYER_HALF_WIDTH > ROOM_BOUNDS.right
@@ -1828,8 +1953,8 @@
     context.moveTo(228, 27);
     context.lineTo(228, 57);
     context.stroke();
-    drawText("CONTAINMENT CHAMBER", 251, 36, 9, "#9bb6ba", { weight: 650, spacing: 1.3 });
-    drawText("THERMAL ROUTING EXERCISE", 251, 51, 8, "#61777d", { spacing: 1 });
+    drawText(state.currentLevel === 1 ? "TRAINING LAB  /  EASY" : "CONTAINMENT CHAMBER", 251, 36, 9, "#9bb6ba", { weight: 650, spacing: 1.3 });
+    drawText(state.currentLevel === 1 ? "AUXILIARY EXIT EXERCISE" : "THERMAL ROUTING EXERCISE", 251, 51, 8, "#61777d", { spacing: 1 });
 
     roundedRect(903, 27, 154, 28, 4, "#10241f", "#285046");
     context.fillStyle = "#5ef0b6";
@@ -2146,6 +2271,8 @@
   }
 
   function drawOutputChutes() {
+    if (state.currentLevel === 1) return;
+
     state.outputChutes.forEach((chute) => {
       const color = chute.id === "A" ? "#ffae67" : "#68dce5";
       const underpowered = chute.allocation < OUTPUT_CHUTE_MINIMUM_ALLOCATION;
@@ -2324,6 +2451,56 @@
     });
   }
 
+  function drawExtractionPortal() {
+    if (state.currentLevel !== 1) return;
+
+    const doorOpen = state.doors[0]?.state === "open";
+    const pulse = 0.88 + (Math.sin(state.elapsed * 3.2) + 1) * 0.08;
+    const color = doorOpen ? "#65f0d7" : "#547d80";
+    const nearby = Math.hypot(
+      state.player.x - EXTRACTION_PORTAL.x,
+      state.player.y - EXTRACTION_PORTAL.y,
+    ) <= EXTRACTION_PORTAL.radius;
+
+    context.save();
+    context.translate(EXTRACTION_PORTAL.x, EXTRACTION_PORTAL.y);
+    context.strokeStyle = color;
+    context.lineWidth = 2;
+    context.shadowColor = color;
+    context.shadowBlur = doorOpen ? 18 : 6;
+    context.beginPath();
+    context.ellipse(0, 0, 24 * pulse, 9 * pulse, 0, 0, Math.PI * 2);
+    context.stroke();
+    context.beginPath();
+    context.ellipse(0, 0, 15, 5, 0, 0, Math.PI * 2);
+    context.stroke();
+    context.shadowBlur = 0;
+    roundedRect(-19, -36, 4, 33, 2, color);
+    roundedRect(15, -36, 4, 33, 2, color);
+    roundedRect(-18, -38, 36, 3, 1.5, color);
+    context.globalAlpha = doorOpen ? 0.62 + Math.sin(state.elapsed * 5) * 0.12 : 0.18;
+    const portalGlow = context.createRadialGradient(0, -18, 2, 0, -18, 22);
+    portalGlow.addColorStop(0, doorOpen ? "rgb(100 255 227 / 62%)" : "rgb(78 130 133 / 28%)");
+    portalGlow.addColorStop(1, "rgb(50 100 108 / 0%)");
+    context.fillStyle = portalGlow;
+    context.fillRect(-18, -36, 36, 34);
+    context.restore();
+
+    drawText("EXTRACTION PORTAL", EXTRACTION_PORTAL.x, EXTRACTION_PORTAL.y - 48, 6, color, {
+      weight: 750,
+      align: "center",
+      spacing: 0.8,
+    });
+    drawText(
+      doorOpen ? nearby ? "ENTER TO EXTRACT" : "PORTAL ONLINE" : "LOCKED · OPEN D-01",
+      EXTRACTION_PORTAL.x,
+      EXTRACTION_PORTAL.y + 20,
+      5.5,
+      doorOpen ? "#8ef1db" : "#8a9b97",
+      { weight: 700, align: "center", spacing: 0.45 },
+    );
+  }
+
   function drawThermalCell() {
     const pulse = 1 + Math.sin(state.elapsed * 3) * 0.08;
     const active = state.charging;
@@ -2357,7 +2534,7 @@
   }
 
   function drawThermopileArrays() {
-    THERMOPILE_ARRAYS.forEach((array, index) => {
+    getAvailableThermopileArrays().forEach((array, index) => {
       const distance = Math.hypot(state.player.x - array.x, state.player.y - array.y);
       const inRange = isGameActive() && distance <= array.collectionRange;
       const isCharging = state.chargingArrayId === array.id;
@@ -2469,7 +2646,7 @@
   }
 
   function drawCoolingEmbers() {
-    COOLING_EMBERS.forEach((ember, index) => {
+    getAvailableCoolingEmbers().forEach((ember, index) => {
       const nearby = isGameActive()
         && Math.hypot(state.player.x - ember.x, state.player.y - ember.y) <= ember.collectionRange;
       const harvesting = state.chargingEmberId === ember.id;
@@ -2788,12 +2965,17 @@
 
   function update(deltaTime) {
     if (!state.paused) state.elapsed += deltaTime;
+    if (state.completed && state.currentLevel === 1) {
+      updateEnergyEffects(deltaTime);
+      return;
+    }
     updateOperator(deltaTime);
     updateThermalEnergy(deltaTime);
     updateThermopileArrays(deltaTime);
     updateCoolingEmbers(deltaTime);
     updateOutputChutes(deltaTime);
     updateDoors(deltaTime);
+    updateFirstLevelTutorial();
     updateEnergyEffects(deltaTime);
   }
 
@@ -2811,6 +2993,7 @@
     drawReadouts();
     drawOutputChutes();
     drawDoors();
+    drawExtractionPortal();
     drawThermalCell();
     drawThermopileArrays();
     drawCoolingEmbers();

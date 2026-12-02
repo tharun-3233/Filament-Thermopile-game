@@ -79,7 +79,7 @@
               <p class="sub-description">Complete a sector to bring the next chamber online.</p>
               <div class="level-list" aria-label="Available levels">
                 <button class="level-card" type="button" data-level="1">
-                  <span class="level-number">01</span><span class="level-copy"><strong>FIRST IGNITION</strong><small>3 FILAMENTS · INTRODUCTORY</small></span><span class="level-access"></span>
+                  <span class="level-number">01</span><span class="level-copy"><strong>THE FIRST FILAMENT</strong><small>GUIDED LAB RUN · EASY</small></span><span class="level-access"></span>
                 </button>
                 <button class="level-card" type="button" data-level="2">
                   <span class="level-number">02</span><span class="level-copy"><strong>CRYO CROSSING</strong><small>5 FILAMENTS · INTERMEDIATE</small></span><span class="level-access"></span>
@@ -178,6 +178,15 @@
             <span id="energy-source" class="energy-source">SOURCE: THERMAL CELL</span>
           </div>
         </section>
+        <section id="tutorial-card" class="tutorial-card" aria-label="First Filament tutorial" hidden>
+          <div class="tutorial-heading">
+            <span>FIELD GUIDE <i aria-hidden="true"></i> THE FIRST FILAMENT</span>
+            <strong id="tutorial-progress">1 / 5</strong>
+          </div>
+          <h3 id="tutorial-step">01 / MOVEMENT</h3>
+          <p id="tutorial-instruction">Use W A S D or the arrow keys to walk left toward the glowing tungsten thermopile A-01.</p>
+          <button id="tutorial-next" class="console-button tutorial-next" type="button" data-action="next" hidden>NEXT SECTOR →</button>
+        </section>
         <section class="output-chutes" aria-label="Competing thermal output chutes">
           <div class="output-chutes-heading">
             <span>COMPETING OUTPUT CHUTES</span>
@@ -248,7 +257,7 @@
           <button class="console-button next-level-button" type="button" data-action="next" hidden>NEXT SECTOR →</button>
           <button class="console-button" type="button" data-action="levels">SELECT SECTOR</button>
         </div>
-        <p id="operator-status" class="operator-status" role="status" aria-live="polite">WASD / ARROWS MOVE <span>·</span> BALANCE OUTPUTS IN HUD <span>·</span> E DOOR PANEL <span>·</span> SPACE ARRAY / EMBER / CORE <span>·</span> R RESTART <span>·</span> ESC PAUSE</p>
+        <p id="operator-status" class="operator-status" role="status" aria-live="polite">WASD / ARROWS MOVE <span>·</span> E DOOR PANEL <span>·</span> SPACE ARRAY / EMBER / CORE <span>·</span> R RESTART <span>·</span> ESC PAUSE</p>
       </section>
 
       <footer class="game-footer">

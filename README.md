@@ -35,13 +35,25 @@ the thermal outlet. Completing a sector unlocks the next one. Unlocked sectors
 and the sound preference are saved in the browser's `localStorage`. The sound
 toggle controls synthesized interface and puzzle sounds.
 
+## First level: The First Filament
+
+The easy opening mission is a short, guided laboratory run. Move left to the
+single A-01 tungsten array and press **Space** to harvest it, then use the cyan
+thermal cell to restore energy. Orange E-01 and E-02 embers are optional
+additional reserves and use the same **Space** interaction. Continue right to
+the only door, press **E** at its panel to spend 8 energy and open it, then walk
+through to the extraction portal. Entering the portal completes the level and
+unlocks the next sector. The on-screen field guide advances as each objective
+is reached. The level starts with 36 energy and a replenished A-01 reserve so
+the tutorial can be replayed reliably.
+
 ## Thermal engineer controls
 
 - **W / A / S / D** or **Arrow keys** — move the engineer with directional
   collision against room boundaries, the bulkhead, and lab consoles.
 - **Output HUD controls** — activate either output chute and shift supply in
-  10% increments; changing one chute automatically adjusts the other so their
-  combined allocation always remains 100%.
+  10% increments in later sectors; changing one chute automatically adjusts
+  the other so their combined allocation always remains 100%.
 - **E** — transfer the displayed energy cost to the nearest closed laboratory
   door, or manually close/reopen a nearby door.
 - **Space** — activate or deactivate a nearby cooling ember or tungsten array;
@@ -54,20 +66,21 @@ lab. The pause panel also offers resume, restart, and return-to-menu actions.
 
 ## Auxiliary laboratory doors
 
-Each sector has two powered doors. Approach a door's illuminated access panel
-and press **E** to transfer its displayed energy requirement and start its
-opening animation. Doors block movement until fully open; open doors allow
-passage. Press **E** near an open door to close it, unless the engineer is in
-the doorway. Door state resets when restarting a sector.
+Approach a door's illuminated access panel and press **E** to transfer its
+displayed energy requirement and start its opening animation. Doors block
+movement until fully open; open doors allow passage. Press **E** near an open
+door to close it, unless the engineer is in the doorway. Door state resets when
+restarting a sector. The First Filament has one simple auxiliary door; later
+sectors add a second, advanced airlock.
 
-The second door in each sector is an advanced airlock. It draws energy from
+The advanced airlock in sectors two and three draws energy from
 the engineer while the engineer remains within supply range. If the supply
 stops, the airlock waits for its listed delay before closing; it will not close
 on an engineer standing in the doorway.
 
 | Sector | First door | Advanced door | Continuous draw | Close delay |
 | --- | ---: | ---: | ---: | ---: |
-| First Ignition | 8 units | 12 units | 2 units/sec | 3 sec |
+| The First Filament | 8 units | — | — | — |
 | Cryo Crossing | 10 units | 16 units | 3 units/sec | 3 sec |
 | Core Cascade | 12 units | 20 units | 4 units/sec | 3.5 sec |
 

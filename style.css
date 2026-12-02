@@ -834,6 +834,79 @@ h1 span {
   color: #59b9b1;
 }
 
+.tutorial-card {
+  position: relative;
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid #347078;
+  background:
+    linear-gradient(100deg, rgb(45 197 201 / 10%), transparent 72%),
+    #0a171c;
+  box-shadow: inset 3px 0 #55dbe0, 0 0 18px rgb(46 198 201 / 8%);
+}
+
+.tutorial-card[hidden] {
+  display: none;
+}
+
+.tutorial-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: #71dfe0;
+  font-size: 0.52rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+
+.tutorial-heading i {
+  display: inline-block;
+  width: 0.35rem;
+  height: 0.35rem;
+  margin: 0 0.2rem;
+  border-radius: 50%;
+  background: #64f2d6;
+  box-shadow: 0 0 0.45rem #64f2d6;
+}
+
+.tutorial-heading strong {
+  color: #8da7a7;
+  font-size: 0.49rem;
+}
+
+.tutorial-card h3 {
+  margin: 0;
+  color: #d7eddf;
+  font-size: 0.7rem;
+  letter-spacing: 0.11em;
+}
+
+.tutorial-card p {
+  max-width: 62rem;
+  margin: 0;
+  color: #9db8b5;
+  font-size: 0.67rem;
+  line-height: 1.6;
+}
+
+.tutorial-next {
+  justify-self: start;
+  margin-top: 0.2rem;
+}
+
+.first-level-mission .output-chutes[hidden],
+.first-level-mission .puzzle-board-wrap[hidden],
+.first-level-mission .puzzle-result[hidden] {
+  display: none;
+}
+
+.first-level-mission .puzzle-instruction {
+  color: #91c6c1;
+}
+
 .output-chutes {
   display: grid;
   gap: 0.6rem;
@@ -1414,6 +1487,14 @@ h1 span {
 
   .output-chutes {
     padding: 0.6rem;
+  }
+
+  .tutorial-card {
+    padding: 0.65rem 0.7rem;
+  }
+
+  .tutorial-card p {
+    font-size: 0.62rem;
   }
 
   .output-chutes-heading {
