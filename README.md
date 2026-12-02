@@ -31,8 +31,8 @@ drawing in `render()`.
 
 The main menu opens over the animated laboratory. Start the guided first
 mission or choose an unlocked sector. Sector 2 is a thermal distribution
-mission; Sector 3 uses conduit tiles rotated clockwise to connect the coolant
-inlet to the thermal outlet. Completing a mission unlocks the next sector.
+mission; the final sector combines a conduit route, competing outputs, and a
+timed airlock. Completing a mission unlocks the next sector.
 Unlocked sectors and the sound preference are saved in the browser's
 `localStorage`.
 
@@ -73,6 +73,28 @@ The route is solvable with the 100-unit energy capacity: the cell refills
 energy, the outputs retain their charge, and the airlock only opens after both
 chutes are balanced and full.
 
+## Final level: The Critical Glow
+
+The hard finale uses four connected chambers: Outer Containment, the Filament
+Vault, the Anode Gallery, and Final Extraction. The engineer starts with
+52/80 energy, three arrays, three cooling embers, and a thermal cell. Replaying
+or restarting this mission restores the final-sector sources and reserve.
+
+Open D-01 for 8 energy. Solve the eight-filament conduit and transfer 10 energy
+to stabilize core C-09; the route locks once stabilized. Keep both output
+chutes active at a 50/50 split while charging them to 24 units each. This
+provides 4 units/sec to each glass anode, within the safe-flow limit. D-02
+requires the stabilized route and costs 12 energy. D-03 additionally requires
+both outputs balanced and full; it costs 14 energy and draws 2.5 energy/sec
+while the engineer stays nearby. If supply stops, it closes after 5 seconds.
+Cross it and enter the final extraction portal to complete the mission.
+
+The three arrays and three embers provide reserve energy if the engineer needs
+to replenish between transfers and output charging. Use the thermal cell in
+the Filament Vault to recover energy while the outputs charge. Keep each chute
+at or below 4 units/sec to avoid overheating its anode; warning indicators
+appear at 70°C, before the 100°C shutdown threshold.
+
 ## Thermal engineer controls
 
 - **W / A / S / D** or **Arrow keys** — move the engineer with directional
@@ -99,16 +121,20 @@ door to close it, unless the engineer is in the doorway. Door state resets when
 restarting a sector. The First Filament has one simple auxiliary door; later
 sectors add a second, advanced airlock.
 
-The advanced airlock in sectors two and three draws energy from
-the engineer while the engineer remains within supply range. If the supply
-stops, the airlock waits for its listed delay before closing; it will not close
-on an engineer standing in the doorway.
+Advanced airlocks draw energy from the engineer while the engineer remains
+within supply range. If the supply stops, the airlock waits for its listed
+delay before closing; it will not close on an engineer standing in the
+doorway. In The Critical Glow, D-03 also requires the stabilized route and
+both output chutes full and balanced.
 
-| Sector | First door | Advanced door | Continuous draw | Close delay |
-| --- | ---: | ---: | ---: | ---: |
-| The First Filament | 8 units | — | — | — |
-| Dual Chute Challenge | 10 units | 16 units | 3 units/sec | 3 sec |
-| Core Cascade | 12 units | 20 units | 4 units/sec | 3.5 sec |
+| Sector / door | Opening cost | Continuous draw | Close delay | Unlock condition |
+| --- | ---: | ---: | ---: | --- |
+| The First Filament · D-01 | 8 units | — | — | — |
+| Dual Chute Challenge · D-01 | 10 units | — | — | — |
+| Dual Chute Challenge · D-02 | 16 units | 3 units/sec | 3 sec | Both outputs full and balanced |
+| The Critical Glow · D-01 | 8 units | — | — | — |
+| The Critical Glow · D-02 | 12 units | — | — | Stabilized conduit route |
+| The Critical Glow · D-03 | 14 units | 2.5 units/sec | 5 sec | Stable route and full balanced outputs |
 
 The door panel, opening/closing animation, HUD status, and energy effects show
 when a door is sealed, moving, open, or drawing supply power.
@@ -126,10 +152,11 @@ its unused share is not consumed. Rebalance to 40/60, 50/50, or 60/40 to charge
 both outputs. Deactivate or recharge at the thermal cell if the engineer runs
 low.
 
-The HUD shows each chute's stored energy, allocation, and state. Advanced
-second doors require both chutes active, balanced, and fully charged before
-their normal door energy cost can be transferred. Output charge and allocation
-reset when restarting or entering a sector.
+The HUD shows each chute's stored energy, allocation, and state. The Dual
+Chute Challenge airlock requires both chutes active, balanced, and fully
+charged. In The Critical Glow, D-03 has the same output requirement and D-02
+additionally requires the stabilized conduit route. Output charge and
+allocation reset when restarting or entering a sector.
 
 ## Glass anode overheating
 
@@ -164,7 +191,8 @@ storage capacity, collection rate, and range:
 | A-03 Furnace Array | 100 units | 30 units/sec | 98 |
 
 The small array gauge shows remaining stored energy. Array reserves persist
-through sector restarts for the current page session.
+through ordinary sector restarts for the current page session; The Critical
+Glow replenishes its arrays when the finale is restarted.
 
 ## Cooling embers
 
@@ -181,11 +209,13 @@ be harvested while depleted.
 | E-02 Slow Ember | 50 units | 10 units/sec | 55 | 8-second cooldown, then 0.6 units/sec |
 
 E-02 slowly restores its reserve after its cooldown. Ember reserves and their
-recharge timers persist through sector restarts for the current page session.
+recharge timers persist through ordinary sector restarts for the current page
+session; The Critical Glow replenishes its embers when the finale is restarted.
 
 ## Thermal energy
 
-The engineer starts each browser session with **60 / 100 energy units**.
+The engineer starts each browser session with **60 / 100 energy units**; The
+Critical Glow instead starts with **52 / 80**.
 Standing at the glowing thermal cell in the lab collects energy at **24 units
 per second**, up to capacity. Door transfer requirements vary by sector as
 listed above. Starting the thermopile costs **12 units**, then it consumes

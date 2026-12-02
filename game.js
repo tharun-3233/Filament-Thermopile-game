@@ -33,6 +33,8 @@
     outputEffectTimer: 0,
     anodeHudTimer: 0,
     levelTwoObjectiveTimer: 0,
+    levelThreeObjectiveTimer: 0,
+    levelThreeRouteComplete: false,
     firstLevelTutorialStage: 0,
     player: {
       x: 298,
@@ -105,7 +107,7 @@
       goal: { row: 1, column: 2, direction: "E" },
     },
     {
-      title: "Core Cascade",
+      title: "The Critical Glow",
       cells: [
         { row: 1, column: 0, shape: "elbow", solution: 2, rotation: 1 },
         { row: 2, column: 0, shape: "elbow", solution: 0, rotation: 2 },
@@ -168,26 +170,39 @@
     [
       {
         id: "D-01",
-        name: "AUXILIARY BULKHEAD",
-        x: 310,
+        name: "OUTER CONTAINMENT BULKHEAD",
+        x: 285,
         y: 430,
         width: 36,
         height: 150,
-        energyRequirement: 12,
+        energyRequirement: 8,
         continuousEnergyRate: 0,
         closeDelay: 0,
       },
       {
         id: "D-02",
-        name: "FURNACE AIRLOCK",
-        x: 780,
+        name: "FILAMENT LOCK",
+        x: 690,
         y: 430,
         width: 30,
         height: 150,
-        energyRequirement: 20,
-        continuousEnergyRate: 4,
-        closeDelay: 3.5,
+        energyRequirement: 12,
+        continuousEnergyRate: 0,
+        closeDelay: 0,
+        requiresRouteCompletion: true,
+      },
+      {
+        id: "D-03",
+        name: "CRITICAL AIRLOCK",
+        x: 870,
+        y: 430,
+        width: 30,
+        height: 150,
+        energyRequirement: 14,
+        continuousEnergyRate: 2.5,
+        closeDelay: 5,
         requiresOutputBalance: true,
+        requiresRouteCompletion: true,
       },
     ],
   ];
@@ -293,6 +308,23 @@
       depleted: false,
       recharging: false,
     },
+    {
+      id: "E-03",
+      name: "CRITICAL AFTERGLOW",
+      x: 900,
+      y: 449,
+      capacity: 42,
+      energy: 42,
+      collectionRate: 14,
+      collectionRange: 52,
+      cooldown: 10,
+      rechargeRate: 0.5,
+      color: "#ff603f",
+      cooldownRemaining: 0,
+      active: false,
+      depleted: false,
+      recharging: false,
+    },
   ];
   const THERMOPILE_ARRAYS = [
     {
@@ -347,8 +379,13 @@
 
   function applyLevelPlacements(levelNumber) {
     const levelTwo = levelNumber === 2;
-    const emberPositions = levelTwo ? [175, 735] : levelNumber === 1 ? [110, 830] : [110, 1000];
-    const arrayPositions = levelTwo ? [250, 440, 950] : [210, 740, 940];
+    const levelThree = levelNumber === 3;
+    const emberPositions = levelTwo
+      ? [175, 735, 960]
+      : levelThree ? [220, 350, 920] : [110, 830, 1000];
+    const arrayPositions = levelTwo
+      ? [250, 440, 950]
+      : levelThree ? [145, 545, 740] : [210, 740, 940];
     COOLING_EMBERS.forEach((ember, index) => {
       ember.x = emberPositions[index];
       ember.y = 449;
@@ -357,8 +394,8 @@
       array.x = arrayPositions[index];
       array.y = 448;
     });
-    THERMAL_CELL.x = levelTwo ? 470 : 390;
-    EXTRACTION_PORTAL.x = levelTwo ? 1000 : 930;
+    THERMAL_CELL.x = levelTwo ? 470 : levelThree ? 420 : 390;
+    EXTRACTION_PORTAL.x = levelNumber >= 2 ? 1000 : 930;
   }
 
   function createLevelDoors(levelNumber) {
@@ -424,8 +461,13 @@
   function createOutputChutes() {
     return OUTPUT_CHUTE_LAYOUTS.map((layout) => ({
       ...layout,
-      ...(state.currentLevel === 2
-        ? { x: layout.id === "A" ? 525 : 680, y: 458 }
+      ...(state.currentLevel >= 2
+        ? {
+          x: state.currentLevel === 2
+            ? layout.id === "A" ? 525 : 680
+            : layout.id === "A" ? 500 : 620,
+          y: 458,
+        }
         : {}),
       anode: {
         ...layout.anode,
@@ -481,6 +523,9 @@
 
   function getDoorPrompt(door) {
     if (door.state !== "closed") return `${door.id} ${door.state.toUpperCase()} — PRESS E`;
+    if (door.requiresRouteCompletion && !state.levelThreeRouteComplete) {
+      return `${door.id} SEALED — STABILIZE THE CONDUIT ROUTE FIRST · PRESS E`;
+    }
     if (door.requiresOutputBalance && !hasBalancedOutputSupply()) {
       return `${door.id} SEALED — ${getOutputLockReason()} · PRESS E`;
     }
@@ -779,6 +824,16 @@
     }
   }
 
+  function getLevelThreeDoorLockReason(door) {
+    if (door.requiresRouteCompletion && !state.levelThreeRouteComplete) {
+      return "CONDUIT ROUTE UNSTABLE — TRANSFER 10 ENERGY AT THE ROUTE CONSOLE";
+    }
+    if (door.requiresOutputBalance && !hasBalancedOutputSupply()) {
+      return getOutputLockReason();
+    }
+    return "";
+  }
+
   function getLevelTwoHazardPosition() {
     const progress = (Math.sin(state.elapsed * LEVEL_TWO_HAZARD.speed) + 1) / 2;
     return {
@@ -847,6 +902,89 @@
       state.levelTwoObjectiveTimer = 0;
       updateLevelTwoObjectives();
     }
+  }
+
+  function updateLevelThreeObjectives() {
+    const objectives = document.querySelector("#level-three-objectives");
+    if (!objectives) return;
+    objectives.hidden = state.currentLevel !== 3;
+    if (state.currentLevel !== 3) return;
+
+    const outerOpen = state.doors[0]?.state === "open";
+    const outputsReady = hasBalancedOutputSupply();
+    const secondOpen = state.doors[1]?.state === "open";
+    const finalOpen = state.doors[2]?.state === "open";
+    const atPortal = Math.hypot(
+      state.player.x - EXTRACTION_PORTAL.x,
+      state.player.y - EXTRACTION_PORTAL.y,
+    ) <= EXTRACTION_PORTAL.radius;
+    const complete = state.completed;
+    const steps = [
+      outerOpen,
+      state.levelThreeRouteComplete,
+      outputsReady,
+      secondOpen && finalOpen,
+      complete || (finalOpen && atPortal),
+    ];
+    const messages = [
+      "Open D-01 and enter containment",
+      "Route and transfer 10 energy to stabilize the core",
+      "Balance and charge both outputs without overheating",
+      "Open D-02 and D-03 using the stabilized systems",
+      "Cross the critical airlock and reach extraction",
+    ];
+
+    objectives.querySelectorAll("[data-final-objective]").forEach((item, index) => {
+      const done = steps[index];
+      item.classList.toggle("objective-complete", done);
+      item.querySelector("[data-final-state]").textContent = done ? "COMPLETE" : "PENDING";
+      item.querySelector("[data-final-copy]").textContent = messages[index];
+    });
+
+    const status = objectives.querySelector("#level-three-objective-status");
+    status.textContent = complete
+      ? "CRITICAL GLOW STABILIZED · FINAL SECTOR COMPLETE"
+      : !outerOpen
+        ? "PHASE 1 · ENTER CONTAINMENT"
+        : !state.levelThreeRouteComplete
+          ? "PHASE 2 · SOLVE THE EIGHT-FILAMENT ROUTE"
+          : !outputsReady
+            ? "PHASE 3 · BALANCE SUPPLY · WATCH GLASS TEMPERATURE"
+            : !secondOpen
+              ? "PHASE 4 · OUTPUTS STABLE · OPEN D-02 THEN D-03"
+              : !finalOpen
+                ? "PHASE 4 · USE THE FINAL AIRLOCK PANEL"
+                : "PHASE 5 · CROSS THE AIRLOCK · REACH EXTRACTION";
+  }
+
+  function updateLevelThreeMission() {
+    if (state.currentLevel !== 3 || state.completed || !isGameActive() || state.paused) return;
+    const atPortal = Math.hypot(
+      state.player.x - EXTRACTION_PORTAL.x,
+      state.player.y - EXTRACTION_PORTAL.y,
+    ) <= EXTRACTION_PORTAL.radius;
+    if (atPortal && state.doors[2]?.state === "open"
+      && state.levelThreeRouteComplete && hasBalancedOutputSupply()) {
+      completeLevel();
+    }
+
+    state.levelThreeObjectiveTimer += 1;
+    if (state.levelThreeObjectiveTimer >= 6) {
+      state.levelThreeObjectiveTimer = 0;
+      updateLevelThreeObjectives();
+    }
+  }
+
+  function replenishLevelThreeSources() {
+    THERMOPILE_ARRAYS.forEach((array) => {
+      array.energy = array.capacity;
+    });
+    COOLING_EMBERS.forEach((ember) => {
+      ember.energy = ember.capacity;
+      ember.cooldownRemaining = 0;
+      ember.depleted = false;
+      ember.recharging = false;
+    });
   }
 
   function updateEnergyHud() {
@@ -1473,7 +1611,10 @@
           "aria-label",
           `Rotate conduit ${index + 1}, ${rotatePorts(cell).join(" and ")}`,
         );
-        tile.title = `Rotate conduit ${index + 1} clockwise`;
+        tile.disabled = state.currentLevel === 3 && state.levelThreeRouteComplete;
+        tile.title = tile.disabled
+          ? "Core route stabilized"
+          : `Rotate conduit ${index + 1} clockwise`;
         svg.setAttribute("viewBox", "0 0 48 48");
         svg.setAttribute("aria-hidden", "true");
         renderTilePath(svg, cell);
@@ -1484,16 +1625,40 @@
 
     const result = gameConsole.querySelector(".puzzle-result");
     result.dataset.complete = String(state.completed);
-    gameConsole.querySelector(".transfer-button").hidden = !route.complete || state.completed;
+    gameConsole.querySelector(".transfer-button").hidden = !route.complete
+      || state.completed
+      || state.currentLevel === 3 && state.levelThreeRouteComplete;
     result.querySelector(".result-message").textContent = route.complete
       ? state.completed
         ? "THERMAL ROUTE STABLE — SECTOR COMPLETE"
+        : state.currentLevel === 3 && state.levelThreeRouteComplete
+          ? "CORE STABLE — OUTPUT BALANCE AND D-02 RELEASED"
         : "ROUTE ALIGNED — TRANSFER ENERGY TO STABILIZE"
       : "ROUTE INCOMPLETE — ROTATE THE FILAMENTS";
   }
 
   function completeLevel() {
     if (state.completed) return;
+    if (state.currentLevel === 3 && !state.levelThreeRouteComplete) {
+      if (!traceRoute().complete) return;
+      if (!spendEnergy(ROUTE_TRANSFER_COST, "critical core stabilization", "transfer")) {
+        gameConsole.querySelector(".transfer-button").hidden = false;
+        operatorStatus.textContent = `ROUTE ALIGNED — COLLECT ${ROUTE_TRANSFER_COST} ENERGY TO STABILIZE THE CORE`;
+        return;
+      }
+      state.levelThreeRouteComplete = true;
+      gameConsole.querySelector(".transfer-button").hidden = true;
+      puzzleBoard.querySelectorAll(".puzzle-tile").forEach((tile) => {
+        tile.disabled = true;
+      });
+      gameConsole.querySelector(".puzzle-result").dataset.complete = "true";
+      gameConsole.querySelector(".result-message").textContent = "CORE STABLE — OUTPUT BALANCE AND D-02 RELEASED";
+      operatorStatus.textContent = "CORE STABILIZED — BALANCE BOTH OUTPUTS TO RELEASE THE FINAL AIRLOCK";
+      updateLevelThreeObjectives();
+      playTone(740, 0.2);
+      return;
+    }
+
     if (state.currentLevel === 1) {
       const doorOpen = state.doors[0]?.state === "open";
       const atPortal = Math.hypot(
@@ -1508,6 +1673,14 @@
         state.player.y - EXTRACTION_PORTAL.y,
       ) <= EXTRACTION_PORTAL.radius;
       if (!exitDoorOpen || !hasBalancedOutputSupply() || !atPortal) return;
+    } else if (state.currentLevel === 3) {
+      const finalDoorOpen = state.doors[2]?.state === "open";
+      const atPortal = Math.hypot(
+        state.player.x - EXTRACTION_PORTAL.x,
+        state.player.y - EXTRACTION_PORTAL.y,
+      ) <= EXTRACTION_PORTAL.radius;
+      if (!finalDoorOpen || !state.levelThreeRouteComplete
+        || !hasBalancedOutputSupply() || !atPortal) return;
     } else if (!spendEnergy(ROUTE_TRANSFER_COST, "core transfer", "transfer")) {
       gameConsole.querySelector(".transfer-button").hidden = false;
       operatorStatus.textContent = `ROUTE ALIGNED — COLLECT ${ROUTE_TRANSFER_COST} ENERGY TO TRANSFER`;
@@ -1521,12 +1694,16 @@
       ? "EXTRACTION SUCCESSFUL — THE FIRST FILAMENT IS RESTORED"
       : state.currentLevel === 2
         ? "DUAL CHUTE BALANCED — EXTRACTION SUCCESSFUL"
+        : state.currentLevel === 3
+          ? "THE CRITICAL GLOW IS STABLE — FINAL EXTRACTION SUCCESSFUL"
         : "THERMAL ROUTE STABLE — SECTOR COMPLETE";
     gameConsole.querySelector(".result-message").textContent = completionMessage;
     operatorStatus.textContent = state.currentLevel === 1
       ? "MISSION COMPLETE — EXTRACTION PORTAL REACHED"
       : state.currentLevel === 2
         ? "MISSION COMPLETE — BOTH CHUTES STABLE · EXTRACTION REACHED"
+        : state.currentLevel === 3
+          ? "FINAL MISSION COMPLETE — CORE STABLE · ALL SYSTEMS SECURED"
         : `${ROUTE_TRANSFER_COST} ENERGY TRANSFERRED TO THE CORE`;
     if (state.currentLevel === 1) {
       document.querySelector("#tutorial-step").textContent = "MISSION COMPLETE";
@@ -1535,8 +1712,11 @@
       document.querySelector("#tutorial-next").hidden = false;
     } else if (state.currentLevel === 2) {
       document.querySelector("#level-two-next").hidden = false;
+    } else if (state.currentLevel === 3) {
+      document.querySelector("#level-three-next").hidden = false;
     }
     updateLevelTwoObjectives();
+    updateLevelThreeObjectives();
 
     const nextLevel = state.currentLevel + 1;
     if (nextLevel <= LEVELS.length && !state.unlockedLevels.includes(nextLevel)) {
@@ -1559,6 +1739,11 @@
     state.currentLevel = levelNumber;
     state.currentPuzzle = JSON.parse(JSON.stringify(LEVELS[levelNumber - 1]));
     applyLevelPlacements(levelNumber);
+    state.player.maxEnergy = levelNumber === 3 ? 80 : 100;
+    if (levelNumber === 3) {
+      state.player.energy = 52;
+      replenishLevelThreeSources();
+    }
     if (levelNumber === 1) {
       state.player.energy = 36;
       THERMOPILE_ARRAYS[0].energy = THERMOPILE_ARRAYS[0].capacity;
@@ -1576,28 +1761,39 @@
     gameConsole.querySelector(".transfer-button").hidden = firstLevel || levelNumber === 2;
     document.querySelector("#tutorial-card").hidden = !firstLevel;
     document.querySelector("#level-two-objectives").hidden = levelNumber !== 2;
+    document.querySelector("#level-three-objectives").hidden = levelNumber !== 3;
     document.querySelector("#tutorial-next").hidden = true;
+    document.querySelector("#level-two-next").hidden = true;
+    document.querySelector("#level-three-next").hidden = true;
     gameConsole.querySelector(".transfer-button").hidden = true;
     updateEnergyHud();
     operatorStatus.textContent = firstLevel
       ? "TUTORIAL 1 / 5 · MOVE LEFT TO THE TUNGSTEN ARRAY"
       : levelNumber === 2
         ? "OBJECTIVE 1 / 4 · OPEN D-01 · AVOID THE MOVING ARC · RETURN TO THE UPPER EXIT LANE"
-        : "WASD / ARROWS MOVE · BALANCE OUTPUTS IN HUD · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
+        : levelNumber === 3
+          ? "FINAL MISSION · STABILIZE THE ROUTE · BALANCE OUTPUTS · OPEN ALL THREE DOORS"
+          : "WASD / ARROWS MOVE · BALANCE OUTPUTS IN HUD · E DOOR PANEL · SPACE ARRAY / EMBER / CORE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
     gameConsole.querySelector(".puzzle-title").textContent = firstLevel
       ? `${state.currentPuzzle.title.toUpperCase()} · EASY`
       : levelNumber === 2
         ? `${state.currentPuzzle.title.toUpperCase()} · MEDIUM`
+        : levelNumber === 3
+          ? `${state.currentPuzzle.title.toUpperCase()} · HARD`
         : state.currentPuzzle.title.toUpperCase();
     gameConsole.querySelector(".puzzle-instruction").textContent = firstLevel
       ? "A guided lab run: collect heat, power the auxiliary door, and reach extraction."
       : levelNumber === 2
         ? "Enter the distribution lab, balance both outputs, power the airlock, and extract."
+        : levelNumber === 3
+          ? "Solve the eight-filament route, keep both glass anodes stable, and reach final extraction."
         : "Rotate conduits and guide the thermal engineer through the lab.";
     gameConsole.querySelector("[data-action='reset']").textContent = firstLevel
       ? "RESTART MISSION"
-      : levelNumber === 2 ? "RESTART CHALLENGE" : "RESET ROUTE";
+      : levelNumber === 2
+        ? "RESTART CHALLENGE"
+        : levelNumber === 3 ? "RESTART FINAL MISSION" : "RESET ROUTE";
     gameConsole.querySelector(".next-level-button").hidden = true;
     document.querySelector("#level-two-next").hidden = true;
     setMenuVisibility(false);
@@ -1605,6 +1801,7 @@
     if (firstLevel) setFirstLevelTutorialStage(0);
     state.levelTwoObjectiveTimer = 0;
     updateLevelTwoObjectives();
+    updateLevelThreeObjectives();
     announce("");
   }
 
@@ -1631,7 +1828,7 @@
         break;
       case "reset":
         if (state.currentPuzzle) {
-          if (state.currentLevel <= 2) {
+          if (state.currentLevel <= 3) {
             restartCurrentLevel();
             break;
           }
@@ -1654,7 +1851,7 @@
   }
 
   function resetOperator() {
-    state.player.x = state.currentLevel === 1 ? 320 : state.currentLevel === 2 ? 90 : 298;
+    state.player.x = state.currentLevel === 1 ? 320 : state.currentLevel === 2 ? 90 : state.currentLevel === 3 ? 90 : 298;
     state.player.y = 458;
     state.player.velocityX = 0;
     state.player.velocityY = 0;
@@ -1668,6 +1865,8 @@
     state.outputEffectTimer = 0;
     state.anodeHudTimer = 0;
     state.levelTwoObjectiveTimer = 0;
+    state.levelThreeObjectiveTimer = 0;
+    state.levelThreeRouteComplete = false;
     state.firstLevelTutorialStage = 0;
     state.thermopileActive = false;
     state.charging = false;
@@ -1691,6 +1890,7 @@
     state.energyEffects = [];
     updateOutputHud();
     updateEnergyHud();
+    updateLevelThreeObjectives();
   }
 
   function restartCurrentLevel() {
@@ -1699,6 +1899,12 @@
     if (state.currentLevel === 1) {
       state.player.energy = 36;
       THERMOPILE_ARRAYS[0].energy = THERMOPILE_ARRAYS[0].capacity;
+    } else if (state.currentLevel === 3) {
+      state.player.maxEnergy = 80;
+      state.player.energy = 52;
+      replenishLevelThreeSources();
+    } else {
+      state.player.maxEnergy = 100;
     }
     state.currentPuzzle.cells.forEach((cell, index) => {
       cell.rotation = LEVELS[state.currentLevel - 1].cells[index].rotation;
@@ -1708,11 +1914,13 @@
     pauseOverlay.hidden = true;
     gameConsole.querySelector(".next-level-button").hidden = true;
     document.querySelector("#level-two-next").hidden = true;
+    document.querySelector("#level-three-next").hidden = true;
     document.querySelector("#tutorial-next").hidden = true;
     gameConsole.querySelector(".transfer-button").hidden = true;
     resetOperator();
     if (state.currentLevel === 1) setFirstLevelTutorialStage(0);
     updateLevelTwoObjectives();
+    updateLevelThreeObjectives();
     operatorStatus.textContent = "SECTOR RESTARTED — THERMAL ENGINEER READY";
     drawPuzzle();
   }
@@ -1767,6 +1975,13 @@
 
     if (door) {
       if (door.state === "closed") {
+        const levelThreeLockReason = state.currentLevel === 3
+          ? getLevelThreeDoorLockReason(door)
+          : "";
+        if (levelThreeLockReason) {
+          operatorStatus.textContent = levelThreeLockReason;
+          return;
+        }
         if (door.requiresOutputBalance && !hasBalancedOutputSupply()) {
           operatorStatus.textContent = getOutputLockReason();
           return;
@@ -1932,6 +2147,7 @@
       return;
     }
 
+    if (state.completed && event.code !== "KeyR") return;
     if (state.paused) return;
 
     const actionKeys = ["KeyE", "Space", "KeyR"];
@@ -2093,7 +2309,9 @@
       ? ["TRAINING LAB  /  EASY", "AUXILIARY EXIT EXERCISE"]
       : state.currentLevel === 2
         ? ["DUAL CHUTE CHALLENGE  /  MEDIUM", "MULTI-ROOM DISTRIBUTION EXERCISE"]
-        : ["CONTAINMENT CHAMBER", "THERMAL ROUTING EXERCISE"];
+        : state.currentLevel === 3
+          ? ["THE CRITICAL GLOW  /  HARD", "FINAL THERMAL CONTAINMENT"]
+          : ["CONTAINMENT CHAMBER", "THERMAL ROUTING EXERCISE"];
     drawText(sectorLabel[0], 251, 36, 9, "#9bb6ba", { weight: 650, spacing: 1.3 });
     drawText(sectorLabel[1], 251, 51, 8, "#61777d", { spacing: 1 });
 
@@ -2111,6 +2329,10 @@
   function drawRoom() {
     if (state.currentLevel === 2) {
       drawDualChuteRooms();
+      return;
+    }
+    if (state.currentLevel === 3) {
+      drawCriticalGlowRooms();
       return;
     }
 
@@ -2174,6 +2396,135 @@
       context.fillStyle = x % 2 ? "#4bcbd4" : "#ea8353";
       context.fillRect(x, 113, 42, 2);
       context.restore();
+    }
+
+    function drawCriticalGlowRooms() {
+      const atmosphere = context.createRadialGradient(575, 280, 20, 575, 280, 520);
+      atmosphere.addColorStop(0, "rgb(135 32 35 / 29%)");
+      atmosphere.addColorStop(0.55, "rgb(91 28 31 / 14%)");
+      atmosphere.addColorStop(1, "rgb(7 11 15 / 0%)");
+      context.fillStyle = atmosphere;
+      context.fillRect(0, 0, DESIGN_WIDTH, DESIGN_HEIGHT);
+
+      context.fillStyle = "#15191e";
+      context.fillRect(34, 105, 1032, 341);
+      context.strokeStyle = "#59363a";
+      context.strokeRect(34, 105, 1032, 341);
+
+      const rooms = [
+        { x: 45, width: 225, label: "01 · OUTER CONTAINMENT", accent: "#56d9df" },
+        { x: 300, width: 360, label: "02 · FILAMENT VAULT", accent: "#ff9f59" },
+        { x: 690, width: 165, label: "03 · ANODE GALLERY", accent: "#ff5960" },
+        { x: 885, width: 170, label: "04 · FINAL EXTRACTION", accent: "#7ce8c9" },
+      ];
+      rooms.forEach((room, index) => {
+        const gradient = context.createLinearGradient(room.x, 120, room.x, 411);
+        gradient.addColorStop(0, index === 1 ? "#281c20" : "#182025");
+        gradient.addColorStop(0.58, "#11191e");
+        gradient.addColorStop(1, "#0b1217");
+        roundedRect(room.x, 121, room.width, 290, 4, gradient, "#49363b");
+        context.save();
+        context.globalAlpha = 0.21;
+        context.strokeStyle = room.accent;
+        for (let x = room.x + 12; x < room.x + room.width; x += 34) {
+          context.beginPath();
+          context.moveTo(x, 167);
+          context.lineTo(x, 403);
+          context.stroke();
+        }
+        for (let y = 184; y < 400; y += 52) {
+          context.beginPath();
+          context.moveTo(room.x + 5, y);
+          context.lineTo(room.x + room.width - 5, y);
+          context.stroke();
+        }
+        context.restore();
+        drawPanel(room.x + 9, 133, room.width - 18, 27, room.label, room.accent);
+      });
+
+      const hazardFlash = Math.sin(state.elapsed * 2.4) > 0.2;
+      [285, 690, 870].forEach((x, index) => {
+        context.fillStyle = "#251c20";
+        context.fillRect(x - 9, 105, 18, 326);
+        context.fillStyle = index === 2 && hazardFlash ? "#b84349" : "#594047";
+        context.fillRect(x - 2, 105, 4, 326);
+        context.save();
+        context.shadowColor = index === 2 && hazardFlash ? "#ff4f59" : "#d67e55";
+        context.shadowBlur = index === 2 ? 14 : 8;
+        context.fillStyle = index === 2 && hazardFlash ? "#ff5a62" : "#db9060";
+        context.fillRect(x - 7, 414, 14, 4);
+        context.restore();
+      });
+
+      context.fillStyle = "#0a1015";
+      context.beginPath();
+      context.moveTo(35, 430);
+      context.lineTo(1065, 430);
+      context.lineTo(1090, 594);
+      context.lineTo(10, 594);
+      context.closePath();
+      context.fill();
+      context.strokeStyle = "#55363b";
+      context.stroke();
+      for (let x = -100; x < 1250; x += 90) {
+        context.strokeStyle = "rgb(184 95 76 / 18%)";
+        context.beginPath();
+        context.moveTo(550, 430);
+        context.lineTo(x, 594);
+        context.stroke();
+      }
+      for (let y = 466; y < 594; y += 32) {
+        context.strokeStyle = "rgb(112 115 119 / 16%)";
+        context.beginPath();
+        context.moveTo(14, y);
+        context.lineTo(1086, y);
+        context.stroke();
+      }
+
+      const corePulse = 0.7 + (Math.sin(state.elapsed * 3.8) + 1) * 0.13;
+      context.save();
+      context.globalAlpha = corePulse;
+      context.fillStyle = "rgb(255 60 59 / 12%)";
+      context.shadowColor = "#ff3037";
+      context.shadowBlur = 32;
+      context.beginPath();
+      context.ellipse(552, 285, 220, 110, 0, 0, Math.PI * 2);
+      context.fill();
+      context.restore();
+      drawGlowLine([[282, 286], [398, 286], [455, 251], [500, 251]], "#ff794c", 2, 17);
+      drawGlowLine([[600, 251], [650, 251], [705, 286], [874, 286]], "#fc625b", 2, 18);
+      drawGlowLine([[711, 310], [832, 310], [874, 286]], "#66dce2", 1.5, 13);
+
+      for (let index = 0; index < 14; index += 1) {
+        const x = 340 + ((index * 71 + state.elapsed * (index % 2 ? 10 : -7)) % 420);
+        const y = 177 + (index * 37) % 192;
+        const color = index % 3 === 0 ? "#ff594f" : "#ffbc72";
+        context.save();
+        context.globalAlpha = 0.3 + (Math.sin(state.elapsed * 2.5 + index) + 1) * 0.2;
+        context.fillStyle = color;
+        context.shadowColor = color;
+        context.shadowBlur = 9;
+        context.beginPath();
+        context.arc(x, y, index % 4 === 0 ? 2 : 1.2, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+      }
+
+      drawText("ANODE WARNING · KEEP EACH FEED AT OR BELOW 4 U/S", 770, 398, 5.5, "#ff8c70", {
+        weight: 700,
+        align: "center",
+        spacing: 0.35,
+      });
+      for (let x = 51; x < 1050; x += 65) {
+        const isRed = x > 630 && x < 920 && hazardFlash;
+        roundedRect(x, 113, 42, 4, 2, isRed ? "#a94343" : x % 2 ? "#38737a" : "#9c603b");
+        context.save();
+        context.shadowColor = isRed ? "#ff454b" : x % 2 ? "#3bd6e3" : "#fb8152";
+        context.shadowBlur = isRed ? 16 : 9;
+        context.fillStyle = isRed ? "#ff5c60" : x % 2 ? "#4bcbd4" : "#ea8353";
+        context.fillRect(x, 113, 42, 2);
+        context.restore();
+      }
     }
 
     context.fillStyle = "#0b1318";
@@ -2327,6 +2678,10 @@
       drawDualChuteEquipment();
       return;
     }
+    if (state.currentLevel === 3) {
+      drawCriticalGlowEquipment();
+      return;
+    }
 
     drawPanel(68, 195, 205, 184, "CRYO-COIL  /  A-01");
     roundedRect(83, 231, 175, 117, 5, "#0a141a", "#243d45");
@@ -2416,7 +2771,80 @@
     drawText("D-02 / PORTAL", 945, 350, 7, "#86d9c8", { weight: 650, align: "center", spacing: 0.8 });
   }
 
+  function drawCriticalGlowEquipment() {
+    drawPanel(62, 187, 190, 186, "RESERVE BANK  /  A-01");
+    roundedRect(77, 225, 160, 115, 5, "#10171b", "#593f3d");
+    for (let index = 0; index < 5; index += 1) {
+      const x = 95 + index * 30;
+      context.save();
+      context.shadowColor = "#65dce4";
+      context.shadowBlur = 12;
+      context.strokeStyle = index % 2 ? "#50cbd5" : "#b2f6ec";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.ellipse(x, 281, 9, 36, 0, 0, Math.PI * 2);
+      context.stroke();
+      context.restore();
+    }
+    drawText("LIMITED RESERVE", 157, 326, 7, "#93a5a0", { weight: 700, align: "center", spacing: 0.8 });
+
+    drawPanel(312, 187, 335, 186, "CRITICAL CORE  /  C-09", "#ff6559");
+    roundedRect(330, 225, 299, 112, 5, "#0d1418", "#70403b");
+    const corePulse = 0.8 + (Math.sin(state.elapsed * 4.2) + 1) * 0.12;
+    context.save();
+    context.translate(480, 281);
+    context.scale(corePulse, corePulse);
+    context.shadowColor = "#ff473f";
+    context.shadowBlur = 26;
+    const core = context.createRadialGradient(0, -4, 2, 0, 0, 43);
+    core.addColorStop(0, "#fff3c8");
+    core.addColorStop(0.18, "#ffbd68");
+    core.addColorStop(0.55, "#ff513d");
+    core.addColorStop(1, "rgb(143 37 42 / 10%)");
+    context.fillStyle = core;
+    context.beginPath();
+    context.arc(0, 0, 42, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#ffb56f";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.arc(0, 0, 52 + Math.sin(state.elapsed * 6) * 4, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+    drawText("C-09", 480, 284, 8, "#fff0cf", { weight: 800, align: "center", spacing: 1.4 });
+    drawGlowLine([[392, 285], [433, 285]], "#ffad62", 2, 10);
+    drawGlowLine([[528, 285], [591, 285]], "#ff665e", 2, 12);
+    drawText("TRANSFER ROUTE / 10 U", 480, 326, 6, "#e5a078", { weight: 700, align: "center", spacing: 0.7 });
+
+    drawPanel(706, 187, 330, 186, "GLASS ANODE GALLERY  /  GA-01 · GA-02", "#ff575b");
+    roundedRect(723, 225, 296, 112, 5, "#101416", "#59383b");
+    state.outputChutes.forEach((chute, index) => {
+      const x = 805 + index * 135;
+      const temperature = chute.anode.temperature;
+      const red = chute.anode.overheated || temperature >= chute.anode.warningTemperature;
+      const color = red ? "#ff4b52" : index === 0 ? "#ffae67" : "#66dce5";
+      const glow = 8 + Math.max(0, temperature - 30) * 0.18 + (red ? Math.sin(state.elapsed * 10) * 6 : 0);
+      context.save();
+      context.shadowColor = color;
+      context.shadowBlur = glow;
+      roundedRect(x - 15, 244, 30, 72, 10, "rgb(137 188 186 / 14%)", color);
+      context.fillStyle = color;
+      context.globalAlpha = 0.28 + Math.min(0.6, (temperature - 30) / 100);
+      roundedRect(x - 7, 302 - Math.min(42, (temperature - 30) * 0.6), 14, Math.min(42, 8 + (temperature - 30) * 0.6), 5, color);
+      context.restore();
+      drawText(`${chute.anode.id}  ${Math.floor(temperature)}°C`, x, 326, 6, color, {
+        weight: 750,
+        align: "center",
+        spacing: 0.45,
+      });
+    });
+  }
+
   function drawThermopile() {
+    if (state.currentLevel === 3) {
+      drawCriticalGlowCore();
+      return;
+    }
     if (state.currentLevel === 2) return;
     const centerX = 550;
     const centerY = 285;
@@ -2523,9 +2951,62 @@
     drawText("842 K", 637, 438, 10, "#ffd2a0", { weight: 700, align: "right", spacing: 0.8 });
   }
 
+  function drawCriticalGlowCore() {
+    const pulse = 1 + Math.sin(state.elapsed * 2.8) * 0.035;
+    context.save();
+    context.translate(550, 282);
+    context.rotate(state.elapsed * 0.08);
+    context.scale(pulse, pulse);
+    context.strokeStyle = "rgb(255 104 83 / 48%)";
+    context.lineWidth = 1.5;
+    context.shadowColor = "#ff4c42";
+    context.shadowBlur = 24;
+    context.beginPath();
+    context.ellipse(0, 0, 136, 71, 0, 0, Math.PI * 2);
+    context.stroke();
+    context.rotate(-state.elapsed * 0.18);
+    context.setLineDash([6, 9]);
+    context.strokeStyle = "rgb(255 190 120 / 48%)";
+    context.beginPath();
+    context.ellipse(0, 0, 114, 94, 0, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+    context.restore();
+
+    const core = context.createRadialGradient(550, 278, 3, 550, 282, 91);
+    core.addColorStop(0, "#fff5d5");
+    core.addColorStop(0.09, "#ffe09b");
+    core.addColorStop(0.28, state.levelThreeRouteComplete ? "#ffe065" : "#ffad55");
+    core.addColorStop(0.57, "#ec4d3e");
+    core.addColorStop(1, "rgb(111 32 41 / 0%)");
+    context.save();
+    context.shadowColor = state.levelThreeRouteComplete ? "#ffd45b" : "#ff413c";
+    context.shadowBlur = state.levelThreeRouteComplete ? 54 : 38;
+    context.fillStyle = core;
+    context.beginPath();
+    context.arc(550, 282, 88, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    drawGlowLine([[444, 282], [484, 282], [514, 249], [550, 282], [585, 312], [650, 312]], "#ffe0a2", 2, 17);
+    drawText(state.levelThreeRouteComplete ? "CORE STABLE" : "CRITICAL GLOW", 550, 170, 8, "#ffcf9c", {
+      weight: 750,
+      align: "center",
+      spacing: 1.5,
+    });
+    drawText("C-09  /  FINAL THERMOPILE", 550, 395, 6, "#a87e6d", {
+      weight: 650,
+      align: "center",
+      spacing: 0.8,
+    });
+  }
+
   function drawReadouts() {
     if (state.currentLevel === 2) {
       drawDualChuteReadouts();
+      return;
+    }
+    if (state.currentLevel === 3) {
+      drawCriticalGlowReadouts();
       return;
     }
 
@@ -2603,6 +3084,40 @@
     drawText("FILAMENT THERMOPILE", 24, 599, 7, "#58777d", { weight: 650, spacing: 1.4 });
     drawText("SECTOR 02  ·  DUAL CHUTE CHALLENGE", 550, 599, 7, "#58777d", { align: "center", spacing: 1.1 });
     drawText("SIMULATION  00:0" + Math.floor(state.elapsed % 10), 1075, 599, 7, "#718f91", { align: "right", spacing: 1 });
+  }
+
+  function drawCriticalGlowReadouts() {
+    roundedRect(22, 474, 260, 85, 6, "#100f13", "#56363a");
+    drawText("LIMITED RESERVE / 80U CAP", 39, 494, 8, "#d29b7f", { weight: 700, spacing: 0.9 });
+    drawText("A-01 · A-02 · A-03", 39, 520, 7, "#70d7d2", { weight: 650, spacing: 0.6 });
+    drawText("E-01 · E-02 · E-03", 39, 541, 7, "#f29b66", { weight: 650, spacing: 0.6 });
+
+    roundedRect(414, 500, 272, 59, 5, "#170f12", "#a74342");
+    const criticalFlash = Math.sin(state.elapsed * 7) > 0;
+    drawText("CRITICAL CORE / C-09", 550, 518, 8, criticalFlash ? "#ff8b6a" : "#ffd08b", {
+      weight: 750,
+      align: "center",
+      spacing: 0.75,
+    });
+    drawText(state.levelThreeRouteComplete ? "ROUTE STABLE · CORE SYNCHRONIZED" : "8 FILAMENTS · TRANSFER 10 ENERGY", 550, 539, 5.8, "#c58d78", {
+      weight: 650,
+      align: "center",
+      spacing: 0.35,
+    });
+
+    roundedRect(818, 474, 260, 85, 6, "#100f13", "#56363a");
+    drawText("ANODE SAFE-FLOW LIMIT", 836, 494, 8, "#d29b7f", { weight: 700, spacing: 0.9 });
+    roundedRect(836, 514, 222, 7, 3, "#292024");
+    roundedRect(836, 514, 133, 7, 3, "#78d9bd");
+    drawText("50/50 = 4U/S EACH · GLASS STAYS COOL", 836, 541, 5.8, "#9ec8b8", { weight: 650, spacing: 0.2 });
+
+    context.fillStyle = "#23191d";
+    context.fillRect(0, 579, DESIGN_WIDTH, 39);
+    context.fillStyle = "#59363a";
+    context.fillRect(0, 579, DESIGN_WIDTH, 1);
+    drawText("FILAMENT THERMOPILE", 24, 599, 7, "#916762", { weight: 650, spacing: 1.4 });
+    drawText("FINAL SECTOR  ·  THE CRITICAL GLOW", 550, 599, 7, "#b4867a", { align: "center", spacing: 1.1 });
+    drawText("SIMULATION  00:0" + Math.floor(state.elapsed % 10), 1075, 599, 7, "#9f7770", { align: "right", spacing: 1 });
   }
 
   function drawOutputChutes() {
@@ -2787,11 +3302,10 @@
   }
 
   function drawExtractionPortal() {
-    if (state.currentLevel !== 1 && state.currentLevel !== 2) return;
+    if (state.currentLevel < 1 || state.currentLevel > 3) return;
 
-    const doorOpen = state.currentLevel === 1
-      ? state.doors[0]?.state === "open"
-      : state.doors[1]?.state === "open";
+    const exitDoorIndex = state.currentLevel === 1 ? 0 : state.currentLevel === 2 ? 1 : 2;
+    const doorOpen = state.doors[exitDoorIndex]?.state === "open";
     const pulse = 0.88 + (Math.sin(state.elapsed * 3.2) + 1) * 0.08;
     const color = doorOpen ? "#65f0d7" : "#547d80";
     const nearby = Math.hypot(
@@ -2823,7 +3337,10 @@
     context.fillRect(-18, -36, 36, 34);
     context.restore();
 
-    drawText(state.currentLevel === 1 ? "EXTRACTION PORTAL" : "SECTOR EXTRACTION", EXTRACTION_PORTAL.x, EXTRACTION_PORTAL.y - 48, 6, color, {
+    const portalTitle = state.currentLevel === 1
+      ? "EXTRACTION PORTAL"
+      : state.currentLevel === 3 ? "FINAL EXTRACTION" : "SECTOR EXTRACTION";
+    drawText(portalTitle, EXTRACTION_PORTAL.x, EXTRACTION_PORTAL.y - 48, 6, color, {
       weight: 750,
       align: "center",
       spacing: 0.8,
@@ -2831,7 +3348,9 @@
     drawText(
       doorOpen
         ? nearby ? "ENTER TO EXTRACT" : "PORTAL ONLINE"
-        : state.currentLevel === 1 ? "LOCKED · OPEN D-01" : "LOCKED · OPEN D-02",
+        : state.currentLevel === 1
+          ? "LOCKED · OPEN D-01"
+          : `LOCKED · OPEN D-${String(exitDoorIndex + 1).padStart(2, "0")}`,
       EXTRACTION_PORTAL.x,
       EXTRACTION_PORTAL.y + 20,
       5.5,
@@ -2950,36 +3469,45 @@
       context.fillRect(-21, 19, 42 * level, 3);
       context.restore();
 
-      drawText(`${array.id}  /  ${array.name}`, array.x, array.y - 35, 6.5, "#bbcbbe", {
-        weight: 700,
-        align: "center",
-        spacing: 0.45,
-      });
-      drawText(status, array.x, array.y - 25, 6, labelColor, {
-        weight: 700,
-        align: "center",
-        spacing: 0.8,
-      });
+      const compactFinalLabel = state.currentLevel === 3;
       drawText(
-        `${Math.ceil(array.energy)} / ${array.capacity}U  ·  +${array.collectionRate}/S  ·  RANGE ${array.collectionRange}`,
+        compactFinalLabel ? `${array.id} · ${Math.ceil(array.energy)}U` : `${array.id}  /  ${array.name}`,
         array.x,
-        array.y + 29,
-        5.5,
-        "#849795",
-        { weight: 600, align: "center", spacing: 0.2 },
+        array.y - 35,
+        compactFinalLabel ? 6 : 6.5,
+        "#bbcbbe",
+        {
+          weight: 700,
+          align: "center",
+          spacing: 0.45,
+        },
       );
-      if (anodeLocked) {
-        drawText("GLASS ANODE COOLING", array.x, array.y + 39, 5.5, "#ff6972", {
+      drawText(
+        compactFinalLabel && inRange && !active && array.energy > 0 ? "SPACE TO ACTIVATE" : status,
+        array.x,
+        array.y - 25,
+        compactFinalLabel ? 5.5 : 6,
+        labelColor,
+        {
           weight: 700,
           align: "center",
-          spacing: 0.5,
-        });
-      } else if (inRange && !active && array.energy > 0) {
-        drawText("SPACE TO ACTIVATE", array.x, array.y + 39, 5.5, "#ffe0a2", {
-          weight: 700,
-          align: "center",
-          spacing: 0.5,
-        });
+          spacing: 0.8,
+        },
+      );
+      if (!compactFinalLabel) {
+        if (anodeLocked) {
+          drawText("GLASS ANODE COOLING", array.x, array.y + 39, 5.5, "#ff6972", {
+            weight: 700,
+            align: "center",
+            spacing: 0.5,
+          });
+        } else if (inRange && !active && array.energy > 0) {
+          drawText("SPACE TO ACTIVATE", array.x, array.y + 39, 5.5, "#ffe0a2", {
+            weight: 700,
+            align: "center",
+            spacing: 0.5,
+          });
+        }
       }
     });
   }
@@ -3084,30 +3612,47 @@
         ? ember.recharging ? "#d29a6c" : "#9b7769"
         : harvesting ? "#ffd28c" : active ? "#ffb36b" : "#c2845f";
 
-      drawText(`${ember.id}  /  ${ember.name}`, ember.x, ember.y - 33, 6, "#d5b29a", {
-        weight: 700,
-        align: "center",
-        spacing: 0.4,
-      });
-      drawText(status, ember.x, ember.y - 24, 5.5, statusColor, {
-        weight: 700,
-        align: "center",
-        spacing: 0.55,
-      });
+      const compactFinalLabel = state.currentLevel === 3;
       drawText(
-        `${Math.ceil(ember.energy)} / ${ember.capacity}U  ·  +${ember.collectionRate}/S  ·  RANGE ${ember.collectionRange}`,
+        compactFinalLabel ? `${ember.id} · ${Math.ceil(ember.energy)}U` : `${ember.id}  /  ${ember.name}`,
         ember.x,
-        ember.y + 28,
-        5,
-        "#9b8275",
-        { weight: 600, align: "center", spacing: 0.1 },
-      );
-      if (nearby && !active && !depleted) {
-        drawText("SPACE TO HARVEST", ember.x, ember.y + 37, 5, "#ffd39c", {
+        ember.y - 33,
+        compactFinalLabel ? 6 : 6,
+        "#d5b29a",
+        {
           weight: 700,
           align: "center",
           spacing: 0.4,
-        });
+        },
+      );
+      drawText(
+        compactFinalLabel && nearby && !active && !depleted ? "SPACE TO HARVEST" : status,
+        ember.x,
+        ember.y - 24,
+        compactFinalLabel ? 5.5 : 5.5,
+        statusColor,
+        {
+          weight: 700,
+          align: "center",
+          spacing: 0.55,
+        },
+      );
+      if (!compactFinalLabel) {
+        drawText(
+          `${Math.ceil(ember.energy)} / ${ember.capacity}U  ·  +${ember.collectionRate}/S  ·  RANGE ${ember.collectionRange}`,
+          ember.x,
+          ember.y + 28,
+          5,
+          "#9b8275",
+          { weight: 600, align: "center", spacing: 0.1 },
+        );
+        if (nearby && !active && !depleted) {
+          drawText("SPACE TO HARVEST", ember.x, ember.y + 37, 5, "#ffd39c", {
+            weight: 700,
+            align: "center",
+            spacing: 0.4,
+          });
+        }
       }
     });
   }
@@ -3340,10 +3885,7 @@
 
   function update(deltaTime) {
     if (!state.paused) state.elapsed += deltaTime;
-    if (state.completed && state.currentLevel <= 2) {
-      updateEnergyEffects(deltaTime);
-      return;
-    }
+    if (state.completed) return;
     updateOperator(deltaTime);
     updateThermalEnergy(deltaTime);
     updateThermopileArrays(deltaTime);
@@ -3352,6 +3894,7 @@
     updateDoors(deltaTime);
     updateFirstLevelTutorial();
     updateLevelTwoMission();
+    updateLevelThreeMission();
     updateEnergyEffects(deltaTime);
   }
 
@@ -3407,6 +3950,7 @@
   gameConsole.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target) return;
+    if (state.completed && !target.dataset.action) return;
 
     if (target.dataset.outputToggle) {
       toggleOutputChute(target.dataset.outputToggle);
@@ -3418,7 +3962,8 @@
       return;
     }
 
-    if (target.dataset.tile !== undefined && state.currentPuzzle && !state.completed) {
+    if (target.dataset.tile !== undefined && state.currentPuzzle && !state.completed
+      && !(state.currentLevel === 3 && state.levelThreeRouteComplete)) {
       const cell = state.currentPuzzle.cells[Number(target.dataset.tile)];
       cell.rotation = (cell.rotation + 1) % 4;
       playTone(380 + cell.rotation * 65, 0.06);
