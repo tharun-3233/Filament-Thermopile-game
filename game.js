@@ -13,10 +13,383 @@
     height: 0,
     elapsed: 0,
     previousFrameTime: 0,
+    currentLevel: 0,
+    currentPuzzle: null,
+    unlockedLevels: [1],
+    soundOn: true,
+    audioContext: null,
+    completed: false,
   };
+
+  const menuOverlay = document.querySelector("#menu-overlay");
+  const gameConsole = document.querySelector("#game-console");
+  const puzzleBoard = document.querySelector("#puzzle-board");
+  const appStatus = document.querySelector("#app-status");
+  const progressStorageKey = "filamentThermopile.progress";
+  const soundStorageKey = "filamentThermopile.sound";
+  const DIRECTIONS = ["N", "E", "S", "W"];
+  const DIRECTION_STEPS = {
+    N: [-1, 0],
+    E: [0, 1],
+    S: [1, 0],
+    W: [0, -1],
+  };
+  const OPPOSITE_DIRECTION = { N: "S", E: "W", S: "N", W: "E" };
+  const LEVELS = [
+    {
+      title: "First Ignition",
+      cells: [
+        { row: 1, column: 0, shape: "straight", solution: 1, rotation: 0 },
+        { row: 1, column: 1, shape: "straight", solution: 1, rotation: 3 },
+        { row: 1, column: 2, shape: "straight", solution: 1, rotation: 2 },
+      ],
+      goal: { row: 1, column: 2, direction: "E" },
+    },
+    {
+      title: "Cryo Crossing",
+      cells: [
+        { row: 1, column: 0, shape: "elbow", solution: 3, rotation: 0 },
+        { row: 0, column: 0, shape: "elbow", solution: 1, rotation: 3 },
+        { row: 0, column: 1, shape: "straight", solution: 1, rotation: 2 },
+        { row: 0, column: 2, shape: "elbow", solution: 2, rotation: 0 },
+        { row: 1, column: 2, shape: "elbow", solution: 0, rotation: 2 },
+      ],
+      goal: { row: 1, column: 2, direction: "E" },
+    },
+    {
+      title: "Core Cascade",
+      cells: [
+        { row: 1, column: 0, shape: "elbow", solution: 2, rotation: 1 },
+        { row: 2, column: 0, shape: "elbow", solution: 0, rotation: 2 },
+        { row: 2, column: 1, shape: "straight", solution: 1, rotation: 0 },
+        { row: 2, column: 2, shape: "elbow", solution: 3, rotation: 1 },
+        { row: 1, column: 2, shape: "straight", solution: 0, rotation: 3 },
+        { row: 0, column: 2, shape: "elbow", solution: 2, rotation: 0 },
+        { row: 0, column: 1, shape: "straight", solution: 1, rotation: 2 },
+        { row: 0, column: 0, shape: "elbow", solution: 0, rotation: 3 },
+      ],
+      goal: { row: 0, column: 0, direction: "N" },
+    },
+  ];
 
   const DESIGN_WIDTH = 1100;
   const DESIGN_HEIGHT = 618;
+
+  function announce(message) {
+    appStatus.textContent = message;
+  }
+
+  function loadSavedSettings() {
+    try {
+      const savedProgress = localStorage.getItem(progressStorageKey);
+      if (savedProgress) {
+        const parsedProgress = JSON.parse(savedProgress);
+        if (!Array.isArray(parsedProgress.unlockedLevels)) {
+          throw new Error("Saved level progress has an invalid format.");
+        }
+        const savedLevels = new Set(parsedProgress.unlockedLevels);
+        for (let level = 2; level <= LEVELS.length; level += 1) {
+          if (!savedLevels.has(level)) break;
+          state.unlockedLevels.push(level);
+        }
+      }
+
+      const savedSound = localStorage.getItem(soundStorageKey);
+      if (savedSound !== null) {
+        state.soundOn = savedSound === "on";
+      }
+    } catch (error) {
+      console.error("Unable to load saved game settings.", error);
+      announce("Saved settings could not be read. You can still play this session.");
+    }
+  }
+
+  function saveProgress() {
+    try {
+      localStorage.setItem(
+        progressStorageKey,
+        JSON.stringify({ unlockedLevels: state.unlockedLevels }),
+      );
+    } catch (error) {
+      console.error("Unable to save unlocked level progress.", error);
+      announce("Progress could not be saved in this browser.");
+    }
+  }
+
+  function saveSoundSetting() {
+    try {
+      localStorage.setItem(soundStorageKey, state.soundOn ? "on" : "off");
+    } catch (error) {
+      console.error("Unable to save the sound setting.", error);
+      announce("The sound setting could not be saved in this browser.");
+    }
+  }
+
+  function updateSoundButton() {
+    const soundButton = menuOverlay.querySelector("[data-action='toggle-sound']");
+    const label = soundButton.querySelector("[data-sound-label]");
+    label.textContent = state.soundOn ? "SOUND ON" : "SOUND OFF";
+    soundButton.setAttribute("aria-pressed", String(state.soundOn));
+    soundButton.setAttribute(
+      "aria-label",
+      state.soundOn ? "Turn sound off" : "Turn sound on",
+    );
+  }
+
+  function updateLevelButtons() {
+    menuOverlay.querySelectorAll(".level-card").forEach((button) => {
+      const level = Number(button.dataset.level);
+      const unlocked = state.unlockedLevels.includes(level);
+      button.disabled = !unlocked;
+      button.setAttribute(
+        "aria-label",
+        unlocked
+          ? `Start level ${level}: ${LEVELS[level - 1].title}`
+          : `Level ${level} locked. Complete the previous sector to unlock.`,
+      );
+      button.querySelector(".level-access").textContent = unlocked ? "ACCESS GRANTED" : "LOCKED";
+    });
+  }
+
+  function showMenuScreen(name) {
+    menuOverlay.hidden = false;
+    gameConsole.hidden = true;
+    menuOverlay.querySelectorAll("[data-screen]").forEach((screen) => {
+      screen.hidden = screen.dataset.screen !== name;
+    });
+    if (name === "levels") updateLevelButtons();
+  }
+
+  function playTone(frequency = 480, duration = 0.075) {
+    if (!state.soundOn) return;
+
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) {
+        announce("Audio is not supported in this browser.");
+        return;
+      }
+      if (!state.audioContext) state.audioContext = new AudioContext();
+
+      const audio = state.audioContext;
+      if (audio.state === "suspended") {
+        audio.resume().catch((error) => {
+          console.error("Unable to start game audio.", error);
+          announce("Audio could not be started by this browser.");
+        });
+      }
+
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      const now = audio.currentTime;
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(frequency, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.035, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+      oscillator.start(now);
+      oscillator.stop(now + duration);
+    } catch (error) {
+      console.error("Unable to play the game sound.", error);
+      announce("Game audio is unavailable in this browser.");
+    }
+  }
+
+  function setMenuVisibility(visible) {
+    menuOverlay.hidden = !visible;
+    gameConsole.hidden = visible;
+  }
+
+  function rotatePorts(cell) {
+    const ports = cell.shape === "straight" ? ["N", "S"] : ["N", "E"];
+    return ports.map((port) => DIRECTIONS[(DIRECTIONS.indexOf(port) + cell.rotation) % 4]);
+  }
+
+  function traceRoute() {
+    const cells = state.currentPuzzle.cells;
+    const grid = new Map(cells.map((cell) => [`${cell.row},${cell.column}`, cell]));
+    const visited = new Set();
+    let current = cells[0];
+    let incoming = "W";
+
+    if (!rotatePorts(current).includes(incoming)) {
+      return { complete: false, visited };
+    }
+
+    for (let count = 0; count <= cells.length; count += 1) {
+      const key = `${current.row},${current.column}`;
+      if (visited.has(key)) return { complete: false, visited };
+      visited.add(key);
+
+      const ports = rotatePorts(current);
+      if (!ports.includes(incoming)) return { complete: false, visited };
+      const outgoing = ports.find((port) => port !== incoming);
+      if (!outgoing) return { complete: false, visited };
+
+      if (
+        current.row === state.currentPuzzle.goal.row
+        && current.column === state.currentPuzzle.goal.column
+        && outgoing === state.currentPuzzle.goal.direction
+      ) {
+        return { complete: visited.size === cells.length, visited };
+      }
+
+      const [rowStep, columnStep] = DIRECTION_STEPS[outgoing];
+      const next = grid.get(`${current.row + rowStep},${current.column + columnStep}`);
+      if (!next || !rotatePorts(next).includes(OPPOSITE_DIRECTION[outgoing])) {
+        return { complete: false, visited };
+      }
+
+      incoming = OPPOSITE_DIRECTION[outgoing];
+      current = next;
+    }
+
+    return { complete: false, visited };
+  }
+
+  function renderTilePath(svg, cell) {
+    const ports = rotatePorts(cell);
+    const endpoints = {
+      N: [24, 4],
+      E: [44, 24],
+      S: [24, 44],
+      W: [4, 24],
+    };
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const commands = ports.map((port) => `M 24 24 L ${endpoints[port][0]} ${endpoints[port][1]}`);
+    path.setAttribute("d", commands.join(" "));
+    svg.replaceChildren(path);
+  }
+
+  function drawPuzzle() {
+    const grid = new Map(
+      state.currentPuzzle.cells.map((cell, index) => [`${cell.row},${cell.column}`, { cell, index }]),
+    );
+    const route = traceRoute();
+    const connectedTiles = new Set();
+    route.visited.forEach((key) => {
+      const entry = grid.get(key);
+      if (entry) connectedTiles.add(entry.index);
+    });
+
+    puzzleBoard.replaceChildren();
+    for (let row = 0; row < 3; row += 1) {
+      for (let column = 0; column < 3; column += 1) {
+        const entry = grid.get(`${row},${column}`);
+        if (!entry) {
+          const empty = document.createElement("span");
+          empty.className = "puzzle-empty";
+          empty.setAttribute("aria-hidden", "true");
+          puzzleBoard.append(empty);
+          continue;
+        }
+
+        const { cell, index } = entry;
+        const tile = document.createElement("button");
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        tile.className = "puzzle-tile";
+        tile.type = "button";
+        tile.dataset.tile = String(index);
+        tile.dataset.goal = String(
+          cell.row === state.currentPuzzle.goal.row
+          && cell.column === state.currentPuzzle.goal.column,
+        );
+        tile.dataset.connected = String(connectedTiles.has(index));
+        tile.setAttribute(
+          "aria-label",
+          `Rotate conduit ${index + 1}, ${rotatePorts(cell).join(" and ")}`,
+        );
+        tile.title = `Rotate conduit ${index + 1} clockwise`;
+        svg.setAttribute("viewBox", "0 0 48 48");
+        svg.setAttribute("aria-hidden", "true");
+        renderTilePath(svg, cell);
+        tile.append(svg);
+        puzzleBoard.append(tile);
+      }
+    }
+
+    const result = gameConsole.querySelector(".puzzle-result");
+    result.dataset.complete = String(route.complete);
+    result.querySelector(".result-message").textContent = route.complete
+      ? "THERMAL ROUTE STABLE — SECTOR COMPLETE"
+      : "ROUTE INCOMPLETE — ROTATE THE FILAMENTS";
+  }
+
+  function completeLevel() {
+    if (state.completed) return;
+    state.completed = true;
+
+    const nextLevel = state.currentLevel + 1;
+    if (nextLevel <= LEVELS.length && !state.unlockedLevels.includes(nextLevel)) {
+      state.unlockedLevels.push(nextLevel);
+      state.unlockedLevels.sort((a, b) => a - b);
+      saveProgress();
+    }
+    updateLevelButtons();
+    gameConsole.querySelector(".next-level-button").hidden = nextLevel > LEVELS.length;
+    playTone(740, 0.2);
+  }
+
+  function startLevel(levelNumber) {
+    if (!state.unlockedLevels.includes(levelNumber)) {
+      announce("That sector is locked. Complete the previous sector first.");
+      showMenuScreen("levels");
+      return;
+    }
+
+    state.currentLevel = levelNumber;
+    state.currentPuzzle = JSON.parse(JSON.stringify(LEVELS[levelNumber - 1]));
+    state.completed = false;
+    gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
+    gameConsole.querySelector(".puzzle-title").textContent = state.currentPuzzle.title.toUpperCase();
+    gameConsole.querySelector(".next-level-button").hidden = true;
+    setMenuVisibility(false);
+    drawPuzzle();
+    announce("");
+  }
+
+  function handleMenuAction(action) {
+    switch (action) {
+      case "start":
+        startLevel(1);
+        break;
+      case "levels":
+        showMenuScreen("levels");
+        break;
+      case "how-to":
+      case "credits":
+        showMenuScreen(action);
+        break;
+      case "home":
+        showMenuScreen("home");
+        break;
+      case "toggle-sound":
+        state.soundOn = !state.soundOn;
+        updateSoundButton();
+        saveSoundSetting();
+        playTone(520, 0.09);
+        break;
+      case "reset":
+        if (state.currentPuzzle) {
+          state.currentPuzzle.cells.forEach((cell, index) => {
+            cell.rotation = LEVELS[state.currentLevel - 1].cells[index].rotation;
+          });
+          state.completed = false;
+          gameConsole.querySelector(".next-level-button").hidden = true;
+          drawPuzzle();
+        }
+        break;
+      case "next":
+        if (state.completed && state.currentLevel < LEVELS.length) {
+          startLevel(state.currentLevel + 1);
+        }
+        break;
+      default:
+        console.error(`Unknown game menu action: ${action}`);
+    }
+  }
 
   function roundedRect(x, y, width, height, radius, fill, stroke) {
     context.beginPath();
@@ -216,6 +589,26 @@
 
     drawPanel(40, 128, 203, 29, "COOLANT INTAKE", "#58dce8");
     drawPanel(857, 128, 203, 29, "THERMAL CONTROL", "#ff8a50");
+  }
+
+  function drawThermalParticles() {
+    for (let index = 0; index < 34; index += 1) {
+      const speed = 5 + (index % 5) * 2;
+      const x = 35 + ((index * 97 + state.elapsed * speed) % 1030);
+      const y = 132 + ((index * 61 + Math.sin(state.elapsed * 0.7 + index) * 15) % 282);
+      const alpha = 0.22 + (Math.sin(state.elapsed * 2 + index * 1.7) + 1) * 0.2;
+      const color = index % 4 === 0 ? "#ff9a5c" : "#62dfe4";
+
+      context.save();
+      context.globalAlpha = alpha;
+      context.fillStyle = color;
+      context.shadowColor = color;
+      context.shadowBlur = 8;
+      context.beginPath();
+      context.arc(x, y, index % 4 === 0 ? 1.7 : 1.2, 0, Math.PI * 2);
+      context.fill();
+      context.restore();
+    }
   }
 
   function drawEquipment() {
@@ -435,6 +828,7 @@
     drawBackground();
     drawInterface();
     drawRoom();
+    drawThermalParticles();
     drawEquipment();
     drawThermopile();
     drawReadouts();
@@ -451,6 +845,43 @@
     window.requestAnimationFrame(frame);
   }
 
+  menuOverlay.addEventListener("click", (event) => {
+    const target = event.target.closest("button");
+    if (!target || target.disabled) return;
+
+    if (target.dataset.level) {
+      startLevel(Number(target.dataset.level));
+      playTone();
+      return;
+    }
+    if (target.dataset.action) {
+      handleMenuAction(target.dataset.action);
+      if (target.dataset.action !== "toggle-sound") playTone();
+    }
+  });
+
+  gameConsole.addEventListener("click", (event) => {
+    const target = event.target.closest("button");
+    if (!target) return;
+
+    if (target.dataset.tile !== undefined && state.currentPuzzle && !state.completed) {
+      const cell = state.currentPuzzle.cells[Number(target.dataset.tile)];
+      cell.rotation = (cell.rotation + 1) % 4;
+      playTone(380 + cell.rotation * 65, 0.06);
+      drawPuzzle();
+      if (traceRoute().complete) completeLevel();
+      return;
+    }
+
+    if (target.dataset.action) {
+      handleMenuAction(target.dataset.action);
+      playTone();
+    }
+  });
+
+  loadSavedSettings();
+  updateSoundButton();
+  updateLevelButtons();
   window.addEventListener("resize", resizeCanvas);
   resizeCanvas();
   window.requestAnimationFrame(frame);

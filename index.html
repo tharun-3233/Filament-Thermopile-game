@@ -24,14 +24,129 @@
           <span class="status-divider">SECTOR 07</span>
         </div>
       </header>
-      <canvas
-        id="game-canvas"
-        class="game-canvas"
-        role="img"
-        aria-label="FILAMENT THERMOPILE game canvas"
-      >
-        Your browser does not support the HTML5 Canvas.
-      </canvas>
+      <div class="canvas-stage">
+        <canvas
+          id="game-canvas"
+          class="game-canvas"
+          role="img"
+          aria-label="FILAMENT THERMOPILE thermal laboratory"
+        >
+          Your browser does not support the HTML5 Canvas.
+        </canvas>
+        <section id="menu-overlay" class="menu-overlay" aria-label="Game menu">
+          <div class="menu-topbar">
+            <span class="menu-mark"><i aria-hidden="true"></i> FT / LAB 07</span>
+            <button class="sound-toggle" type="button" data-action="toggle-sound" aria-pressed="true">
+              <span class="sound-icon" aria-hidden="true">♫</span>
+              <span data-sound-label>SOUND ON</span>
+            </button>
+          </div>
+
+          <section class="menu-screen home-screen" data-screen="home" aria-labelledby="menu-title">
+            <div class="menu-copy">
+              <p class="menu-eyebrow"><span class="live-dot"></span> THERMAL ROUTING SYSTEM / ONLINE</p>
+              <h2 id="menu-title">FILAMENT<br /><span>THERMOPILE</span></h2>
+              <p class="menu-description">Restore balance to the chamber. Rotate the conduits. Guide the heat.</p>
+              <nav class="menu-actions" aria-label="Main menu">
+                <button class="menu-button primary-button" type="button" data-action="start">
+                  <span class="button-index">01</span><span>START GAME</span><span class="button-arrow">↗</span>
+                </button>
+                <button class="menu-button" type="button" data-action="levels">
+                  <span class="button-index">02</span><span>LEVEL SELECTION</span><span class="button-arrow">›</span>
+                </button>
+                <button class="menu-button" type="button" data-action="how-to">
+                  <span class="button-index">03</span><span>HOW TO PLAY</span><span class="button-arrow">›</span>
+                </button>
+                <button class="menu-button" type="button" data-action="credits">
+                  <span class="button-index">04</span><span>CREDITS</span><span class="button-arrow">›</span>
+                </button>
+              </nav>
+            </div>
+            <aside class="menu-readout" aria-label="Mission information">
+              <div class="readout-orbit"><span class="orbit-core"></span><i></i><b></b></div>
+              <p class="readout-label">CURRENT DIRECTIVE</p>
+              <p class="readout-title">THERMAL<br />EQUILIBRIUM</p>
+              <div class="readout-rule"></div>
+              <p class="readout-detail">Align each filament path to transfer energy from the cryo-coil to the core.</p>
+              <div class="readout-status"><span>SECTOR 07</span><span>READY</span></div>
+            </aside>
+          </section>
+
+          <section class="menu-screen sub-screen" data-screen="levels" aria-labelledby="levels-title" hidden>
+            <div class="sub-screen-content">
+              <p class="menu-eyebrow">CHAMBER ACCESS / CLEARANCE CHECK</p>
+              <h2 id="levels-title">SELECT <span>SECTOR</span></h2>
+              <p class="sub-description">Complete a sector to bring the next chamber online.</p>
+              <div class="level-list" aria-label="Available levels">
+                <button class="level-card" type="button" data-level="1">
+                  <span class="level-number">01</span><span class="level-copy"><strong>FIRST IGNITION</strong><small>3 FILAMENTS · INTRODUCTORY</small></span><span class="level-access"></span>
+                </button>
+                <button class="level-card" type="button" data-level="2">
+                  <span class="level-number">02</span><span class="level-copy"><strong>CRYO CROSSING</strong><small>5 FILAMENTS · INTERMEDIATE</small></span><span class="level-access"></span>
+                </button>
+                <button class="level-card" type="button" data-level="3">
+                  <span class="level-number">03</span><span class="level-copy"><strong>CORE CASCADE</strong><small>8 FILAMENTS · ADVANCED</small></span><span class="level-access"></span>
+                </button>
+              </div>
+              <button class="text-button" type="button" data-action="home">← BACK TO MAIN MENU</button>
+            </div>
+          </section>
+
+          <section class="menu-screen sub-screen" data-screen="how-to" aria-labelledby="how-to-title" hidden>
+            <div class="sub-screen-content info-content">
+              <p class="menu-eyebrow">FIELD MANUAL / OPERATOR TRAINING</p>
+              <h2 id="how-to-title">HOW TO <span>PLAY</span></h2>
+              <div class="instruction-list">
+                <p><b>01</b><span><strong>ROTATE THE FILAMENTS</strong><small>Click a conduit tile to turn it 90° clockwise.</small></span></p>
+                <p><b>02</b><span><strong>CONNECT THE ROUTE</strong><small>Link the cyan coolant inlet to the amber thermal outlet.</small></span></p>
+                <p><b>03</b><span><strong>STABILIZE THE CORE</strong><small>Complete the path to unlock the next sector. Progress saves automatically.</small></span></p>
+              </div>
+              <button class="text-button" type="button" data-action="home">← BACK TO MAIN MENU</button>
+            </div>
+          </section>
+
+          <section class="menu-screen sub-screen" data-screen="credits" aria-labelledby="credits-title" hidden>
+            <div class="sub-screen-content info-content">
+              <p class="menu-eyebrow">THERMAL SYSTEMS DIVISION / PERSONNEL</p>
+              <h2 id="credits-title">THE <span>PROJECT</span></h2>
+              <div class="credits-card">
+                <span class="credit-emblem" aria-hidden="true">FT</span>
+                <p><strong>FILAMENT THERMOPILE</strong><small>A browser-native thermal routing puzzle.</small></p>
+                <p><strong>BUILT WITH</strong><small>HTML5 Canvas · CSS · JavaScript</small></p>
+                <p><strong>MISSION CONTROL</strong><small>Research Lab 07 · All systems nominal</small></p>
+              </div>
+              <button class="text-button" type="button" data-action="home">← BACK TO MAIN MENU</button>
+            </div>
+          </section>
+
+          <p id="app-status" class="app-status" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+
+      <section id="game-console" class="game-console" aria-label="Thermal routing puzzle" hidden>
+        <div class="puzzle-heading">
+          <div>
+            <p class="menu-eyebrow">ACTIVE SIMULATION <span class="puzzle-sector"></span></p>
+            <h2 class="puzzle-title"></h2>
+            <p class="puzzle-instruction">Rotate each conduit to connect the cyan inlet to the amber outlet.</p>
+          </div>
+          <div class="puzzle-controls">
+            <button class="console-button" type="button" data-action="reset">RESET ROUTE</button>
+            <button class="console-button" type="button" data-action="home">MAIN MENU</button>
+          </div>
+        </div>
+        <div class="puzzle-board-wrap">
+          <span class="route-terminal inlet-terminal"><i></i> INLET</span>
+          <div id="puzzle-board" class="puzzle-board" role="group" aria-label="Rotatable thermal conduits"></div>
+          <span class="route-terminal outlet-terminal">OUTLET <i></i></span>
+        </div>
+        <div class="puzzle-result" aria-live="polite">
+          <span class="result-indicator"></span><span class="result-message">ROUTE INCOMPLETE — ROTATE THE FILAMENTS</span>
+          <button class="console-button next-level-button" type="button" data-action="next" hidden>NEXT SECTOR →</button>
+          <button class="console-button" type="button" data-action="levels">SELECT SECTOR</button>
+        </div>
+      </section>
+
       <footer class="game-footer">
         <p><span class="footer-label">MISSION</span> Route thermal energy through the filament array.</p>
         <p class="color-key"><span><i class="key-cyan"></i> COOLANT</span><span><i class="key-orange"></i> HEAT</span></p>

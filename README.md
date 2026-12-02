@@ -15,9 +15,9 @@ changes.
 ## Project files
 
 - `index.html` — page structure, canvas, and stylesheet/script references.
-- `style.css` — responsive layout and canvas presentation.
-- `game.js` — canvas setup, resize handling, game state, update/render functions,
-  and the `requestAnimationFrame` loop.
+- `style.css` — responsive layout, animated menu, and puzzle presentation.
+- `game.js` — canvas setup, animated lab scene, menu state, puzzle levels,
+  progress persistence, and the `requestAnimationFrame` loop.
 
 ## Game loop
 
@@ -26,3 +26,11 @@ The animation loop calculates elapsed time between frames, calls `update()` and
 the display's pixel ratio so the game remains crisp on high-density screens.
 Add gameplay state and logic to `game.js`, keeping simulation in `update()` and
 drawing in `render()`.
+
+## Menu and puzzle
+
+The main menu opens over the animated laboratory. Start a game or choose an
+unlocked sector; rotate conduit tiles clockwise to connect the coolant inlet to
+the thermal outlet. Completing a sector unlocks the next one. Unlocked sectors
+and the sound preference are saved in the browser's `localStorage`. The sound
+toggle controls synthesized interface and puzzle sounds.
