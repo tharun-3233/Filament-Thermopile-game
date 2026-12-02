@@ -46,3 +46,14 @@ toggle controls synthesized interface and puzzle sounds.
 
 The engineer's movement, footsteps, and idle animation are drawn in the Canvas
 lab. The pause panel also offers resume, restart, and return-to-menu actions.
+
+## Thermal energy
+
+The engineer starts each browser session with **60 / 100 energy units**.
+Standing at the glowing thermal cell in the lab collects energy at **24 units
+per second**, up to capacity. Opening the bulkhead costs **8 units**; starting
+the thermopile costs **12 units**, then it consumes **3 units per second** while
+active. Completing an aligned conduit route transfers **10 units** to the core.
+If the engineer cannot afford a transfer yet, recharge at the thermal cell and
+use the transfer control when the route is aligned. Energy never goes below
+zero or above capacity.

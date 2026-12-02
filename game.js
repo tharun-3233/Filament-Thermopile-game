@@ -24,6 +24,10 @@
     player: {
       x: 298,
       y: 458,
+      energy: 60,
+      maxEnergy: 100,
+      collectionRate: 24,
+      consumptionRate: 3,
       velocityX: 0,
       velocityY: 0,
       facingX: 1,
@@ -32,6 +36,9 @@
       stepPhase: 0,
     },
     doorOpen: false,
+    charging: false,
+    energyEffects: [],
+    energyEffectTimer: 0,
   };
 
   const menuOverlay = document.querySelector("#menu-overlay");
@@ -40,6 +47,13 @@
   const appStatus = document.querySelector("#app-status");
   const pauseOverlay = document.querySelector("#pause-overlay");
   const operatorStatus = document.querySelector("#operator-status");
+  const energyCurrent = document.querySelector("#energy-current");
+  const energyMaximum = document.querySelector("#energy-maximum");
+  const energyMeter = document.querySelector("#energy-meter");
+  const energyMeterFill = document.querySelector("#energy-meter-fill");
+  const energyCollectionRate = document.querySelector("#energy-collection-rate");
+  const energyConsumptionRate = document.querySelector("#energy-consumption-rate");
+  const energySource = document.querySelector("#energy-source");
   const progressStorageKey = "filamentThermopile.progress";
   const soundStorageKey = "filamentThermopile.sound";
   const DIRECTIONS = ["N", "E", "S", "W"];
@@ -94,6 +108,10 @@
   const PLAYER_SPEED = 190;
   const ROOM_BOUNDS = { left: 47, right: 1053, top: 430, bottom: 592 };
   const BULKHEAD = { x: 310, y: 430, width: 36, height: 150 };
+  const THERMAL_CELL = { x: 390, y: 458, radius: 52 };
+  const BULKHEAD_OPEN_COST = 8;
+  const THERMOPILE_STARTUP_COST = 12;
+  const ROUTE_TRANSFER_COST = 10;
   const FLOOR_OBSTACLES = [
     { x: 22, y: 474, width: 260, height: 85 },
     { x: 414, y: 500, width: 272, height: 59 },
@@ -103,6 +121,120 @@
 
   function announce(message) {
     appStatus.textContent = message;
+  }
+
+  function updateEnergyHud() {
+    const player = state.player;
+    const percentage = (player.energy / player.maxEnergy) * 100;
+    energyCurrent.textContent = String(Math.floor(player.energy));
+    energyMaximum.textContent = String(player.maxEnergy);
+    energyMeter.setAttribute("aria-valuemax", String(player.maxEnergy));
+    energyMeter.setAttribute("aria-valuenow", String(Math.floor(player.energy)));
+    energyMeterFill.style.width = `${percentage}%`;
+    energyMeter.classList.toggle("energy-low", percentage <= 20);
+    energyCollectionRate.textContent = `+${player.collectionRate}`;
+    energyConsumptionRate.textContent = `−${player.consumptionRate}`;
+    energySource.textContent = state.charging
+      ? "SOURCE: THERMAL CELL · COLLECTING"
+      : state.thermopileActive
+        ? "LOAD: THERMOPILE · ACTIVE"
+        : "SOURCE: THERMAL CELL";
+  }
+
+  function addEnergyEffect(type, amount, x = state.player.x, y = state.player.y) {
+    state.energyEffects.push({
+      type,
+      amount,
+      x,
+      y,
+      age: 0,
+      targetX: 550,
+      targetY: 285,
+    });
+  }
+
+  function spendEnergy(amount, purpose, effectType = "consume") {
+    const player = state.player;
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new RangeError("Energy costs must be finite, non-negative values.");
+    }
+    if (player.energy < amount) {
+      operatorStatus.textContent = `INSUFFICIENT ENERGY — ${purpose.toUpperCase()} NEEDS ${amount} UNITS`;
+      updateEnergyHud();
+      return false;
+    }
+
+    player.energy = Math.max(0, player.energy - amount);
+    updateEnergyHud();
+    addEnergyEffect(effectType, amount);
+    playTone(effectType === "transfer" ? 780 : 360, effectType === "transfer" ? 0.18 : 0.1);
+    return true;
+  }
+
+  function updateThermalEnergy(deltaTime) {
+    if (!isGameActive() || state.paused) return;
+
+    const player = state.player;
+    const nearCell = Math.hypot(player.x - THERMAL_CELL.x, player.y - THERMAL_CELL.y) <= THERMAL_CELL.radius;
+    let energyChanged = false;
+
+    if (state.thermopileActive) {
+      const consumed = Math.min(player.energy, player.consumptionRate * deltaTime);
+      if (consumed > 0) {
+        player.energy -= consumed;
+        energyChanged = true;
+      }
+      if (player.energy <= 0) {
+        player.energy = 0;
+        state.thermopileActive = false;
+        operatorStatus.textContent = "ENERGY DEPLETED — THERMOPILE AUTOMATICALLY SHUT DOWN";
+      }
+    }
+
+    const charging = nearCell && player.energy < player.maxEnergy;
+    if (charging) {
+      const collected = Math.min(player.maxEnergy, player.energy + player.collectionRate * deltaTime) - player.energy;
+      if (collected > 0) {
+        player.energy += collected;
+        energyChanged = true;
+      }
+    }
+
+    const wasCharging = state.charging;
+    const chargingChanged = charging !== wasCharging;
+    if (chargingChanged) {
+      state.charging = charging;
+      if (charging) {
+        operatorStatus.textContent = "THERMAL CELL LINKED — COLLECTING ENERGY";
+      } else if (nearCell && player.energy >= player.maxEnergy) {
+        operatorStatus.textContent = "ENERGY CAPACITY REACHED — THERMAL CELL STANDBY";
+      } else if (wasCharging) {
+        operatorStatus.textContent = "THERMAL CELL DISCONNECTED";
+      }
+    }
+
+    if (charging || state.thermopileActive) {
+      state.energyEffectTimer += deltaTime;
+      if (state.energyEffectTimer >= 0.3) {
+        state.energyEffectTimer %= 0.3;
+        if (charging) addEnergyEffect("collect", player.collectionRate * 0.3, THERMAL_CELL.x, THERMAL_CELL.y);
+        if (state.thermopileActive) {
+          addEnergyEffect("consume", player.consumptionRate * 0.3);
+        }
+      }
+    } else {
+      state.energyEffectTimer = 0;
+    }
+
+    if (energyChanged || chargingChanged) updateEnergyHud();
+  }
+
+  function updateEnergyEffects(deltaTime) {
+    if (state.paused) return;
+    state.energyEffects.forEach((effect) => {
+      effect.age += deltaTime;
+    });
+    state.energyEffects = state.energyEffects.filter((effect) => effect.age < 0.85);
   }
 
   function loadSavedSettings() {
@@ -340,15 +472,28 @@
     }
 
     const result = gameConsole.querySelector(".puzzle-result");
-    result.dataset.complete = String(route.complete);
+    result.dataset.complete = String(state.completed);
+    gameConsole.querySelector(".transfer-button").hidden = !route.complete || state.completed;
     result.querySelector(".result-message").textContent = route.complete
-      ? "THERMAL ROUTE STABLE — SECTOR COMPLETE"
+      ? state.completed
+        ? "THERMAL ROUTE STABLE — SECTOR COMPLETE"
+        : "ROUTE ALIGNED — TRANSFER ENERGY TO STABILIZE"
       : "ROUTE INCOMPLETE — ROTATE THE FILAMENTS";
   }
 
   function completeLevel() {
     if (state.completed) return;
+    if (!spendEnergy(ROUTE_TRANSFER_COST, "core transfer", "transfer")) {
+      gameConsole.querySelector(".transfer-button").hidden = false;
+      operatorStatus.textContent = `ROUTE ALIGNED — COLLECT ${ROUTE_TRANSFER_COST} ENERGY TO TRANSFER`;
+      return;
+    }
+
     state.completed = true;
+    gameConsole.querySelector(".transfer-button").hidden = true;
+    gameConsole.querySelector(".puzzle-result").dataset.complete = "true";
+    gameConsole.querySelector(".result-message").textContent = "THERMAL ROUTE STABLE — SECTOR COMPLETE";
+    operatorStatus.textContent = `${ROUTE_TRANSFER_COST} ENERGY TRANSFERRED TO THE CORE`;
 
     const nextLevel = state.currentLevel + 1;
     if (nextLevel <= LEVELS.length && !state.unlockedLevels.includes(nextLevel)) {
@@ -375,6 +520,8 @@
     pauseOverlay.hidden = true;
     heldKeys.clear();
     resetOperator();
+    gameConsole.querySelector(".transfer-button").hidden = true;
+    updateEnergyHud();
     operatorStatus.textContent = "WASD / ARROWS MOVE · E INTERACT · SPACE THERMOPILE · R RESTART · ESC PAUSE";
     gameConsole.querySelector(".puzzle-sector").textContent = `/ SECTOR ${String(levelNumber).padStart(2, "0")}`;
     gameConsole.querySelector(".puzzle-title").textContent = state.currentPuzzle.title.toUpperCase();
@@ -436,6 +583,10 @@
     state.player.stepPhase = 0;
     state.doorOpen = false;
     state.thermopileActive = false;
+    state.charging = false;
+    state.energyEffectTimer = 0;
+    state.energyEffects = [];
+    updateEnergyHud();
   }
 
   function restartCurrentLevel() {
@@ -448,6 +599,7 @@
     state.paused = false;
     pauseOverlay.hidden = true;
     gameConsole.querySelector(".next-level-button").hidden = true;
+    gameConsole.querySelector(".transfer-button").hidden = true;
     resetOperator();
     operatorStatus.textContent = "SECTOR RESTARTED — THERMAL ENGINEER READY";
     drawPuzzle();
@@ -490,9 +642,10 @@
         operatorStatus.textContent = "BULKHEAD CANNOT CLOSE WHILE THE ENGINEER IS IN THE DOORWAY";
         return;
       }
+      if (!state.doorOpen && !spendEnergy(BULKHEAD_OPEN_COST, "bulkhead", "consume")) return;
       state.doorOpen = !state.doorOpen;
       operatorStatus.textContent = state.doorOpen
-        ? "BULKHEAD OPEN — ACCESS GRANTED"
+        ? `BULKHEAD OPEN — ${BULKHEAD_OPEN_COST} ENERGY CONSUMED`
         : "BULKHEAD SEALED — ACCESS DENIED";
       playTone(state.doorOpen ? 660 : 340, 0.14);
       return;
@@ -508,9 +661,13 @@
       return;
     }
 
+    if (!state.thermopileActive && !spendEnergy(THERMOPILE_STARTUP_COST, "thermopile startup", "consume")) {
+      return;
+    }
     state.thermopileActive = !state.thermopileActive;
+    updateEnergyHud();
     operatorStatus.textContent = state.thermopileActive
-      ? "THERMOPILE ACTIVATED — CORE ENERGY RISING"
+      ? `THERMOPILE ACTIVATED — ${THERMOPILE_STARTUP_COST} ENERGY STARTUP`
       : "THERMOPILE STANDBY — CORE STABILIZED";
     playTone(state.thermopileActive ? 760 : 300, 0.2);
   }
@@ -1062,6 +1219,38 @@
     context.restore();
   }
 
+  function drawThermalCell() {
+    const pulse = 1 + Math.sin(state.elapsed * 3) * 0.08;
+    const active = state.charging;
+    context.save();
+    context.translate(THERMAL_CELL.x, THERMAL_CELL.y);
+    context.scale(pulse, pulse);
+    context.strokeStyle = active ? "rgb(80 235 220 / 84%)" : "rgb(73 174 179 / 48%)";
+    context.lineWidth = 1.5;
+    context.shadowColor = "#48e4dc";
+    context.shadowBlur = active ? 18 : 8;
+    context.beginPath();
+    context.ellipse(0, 0, 20, 7, 0, 0, Math.PI * 2);
+    context.stroke();
+    context.shadowBlur = 0;
+    context.fillStyle = active ? "rgb(81 231 216 / 25%)" : "rgb(59 147 154 / 12%)";
+    context.beginPath();
+    context.ellipse(0, 0, 15, 5, 0, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = active ? "#b3fff0" : "#62cbd0";
+    context.shadowColor = "#57eee0";
+    context.shadowBlur = active ? 13 : 6;
+    context.beginPath();
+    context.arc(0, -2, 2.5, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+    drawText("THERMAL CELL", THERMAL_CELL.x, THERMAL_CELL.y + 14, 6, active ? "#79e9d8" : "#5c9ca1", {
+      weight: 700,
+      align: "center",
+      spacing: 0.6,
+    });
+  }
+
   function drawOperator() {
     if (!isGameActive()) return;
 
@@ -1156,6 +1345,56 @@
     context.restore();
   }
 
+  function drawEnergyEffects() {
+    state.energyEffects.forEach((effect) => {
+      const progress = effect.age / 0.85;
+      const alpha = Math.max(0, 1 - progress);
+      const color = effect.type === "collect"
+        ? "#6dfff0"
+        : effect.type === "transfer"
+          ? "#ffd078"
+          : "#ff925c";
+
+      context.save();
+      context.globalAlpha = alpha;
+      if (effect.type === "transfer") {
+        drawGlowLine(
+          [[effect.x, effect.y - 12], [effect.x + 55, effect.y - 70], [effect.targetX, effect.targetY + 75]],
+          color,
+          2,
+          16,
+        );
+        const beamProgress = (progress * 1.8) % 1;
+        const particleX = effect.x + (effect.targetX - effect.x) * beamProgress;
+        const particleY = effect.y - 12 + (effect.targetY + 75 - (effect.y - 12)) * beamProgress;
+        context.fillStyle = color;
+        context.shadowColor = color;
+        context.shadowBlur = 16;
+        context.beginPath();
+        context.arc(particleX, particleY, 3, 0, Math.PI * 2);
+        context.fill();
+      } else {
+        const radius = 5 + progress * 18;
+        context.strokeStyle = color;
+        context.lineWidth = 2 - progress;
+        context.shadowColor = color;
+        context.shadowBlur = 12;
+        context.beginPath();
+        context.arc(effect.x, effect.y - 13, radius, 0, Math.PI * 2);
+        context.stroke();
+        drawText(
+          `${effect.type === "collect" ? "+" : "−"}${Math.max(1, Math.round(effect.amount))}`,
+          effect.x,
+          effect.y - 34 - progress * 13,
+          9,
+          color,
+          { weight: 700, align: "center" },
+        );
+      }
+      context.restore();
+    });
+  }
+
   function resizeCanvas() {
     const bounds = canvas.getBoundingClientRect();
     const pixelRatio = window.devicePixelRatio || 1;
@@ -1179,6 +1418,8 @@
   function update(deltaTime) {
     if (!state.paused) state.elapsed += deltaTime;
     updateOperator(deltaTime);
+    updateThermalEnergy(deltaTime);
+    updateEnergyEffects(deltaTime);
   }
 
   function render() {
@@ -1194,7 +1435,9 @@
     drawThermopile();
     drawReadouts();
     drawBulkhead();
+    drawThermalCell();
     drawOperator();
+    drawEnergyEffects();
   }
 
   function frame(timestamp) {
@@ -1237,6 +1480,10 @@
     }
 
     if (target.dataset.action) {
+      if (target.dataset.action === "transfer") {
+        if (traceRoute().complete) completeLevel();
+        return;
+      }
       handleMenuAction(target.dataset.action);
       playTone();
     }
@@ -1269,6 +1516,7 @@
     state.player.velocityY = 0;
   });
   loadSavedSettings();
+  updateEnergyHud();
   updateSoundButton();
   updateLevelButtons();
   window.addEventListener("resize", resizeCanvas);

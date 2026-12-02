@@ -98,9 +98,9 @@
               <h2 id="how-to-title">HOW TO <span>PLAY</span></h2>
               <div class="instruction-list">
                 <p><b>01</b><span><strong>MOVE THE ENGINEER</strong><small>Use WASD or the arrow keys to walk around the laboratory.</small></span></p>
-                <p><b>02</b><span><strong>OPERATE THE LAB</strong><small>Press E near the bulkhead, Space near the thermopile, R to restart, or Esc to pause.</small></span></p>
-                <p><b>03</b><span><strong>ROUTE THE ENERGY</strong><small>Rotate conduit tiles to connect the coolant inlet to the thermal outlet.</small></span></p>
-                <p><b>04</b><span><strong>STABILIZE THE CORE</strong><small>Complete the route to unlock the next sector. Progress saves automatically.</small></span></p>
+                <p><b>02</b><span><strong>CHARGE & OPERATE</strong><small>Stand on the thermal cell to recharge. E opens the bulkhead; Space starts the thermopile. Watch the energy HUD.</small></span></p>
+                <p><b>03</b><span><strong>ROUTE THE ENERGY</strong><small>Rotate conduit tiles to connect the cyan inlet to the thermal outlet. A completed route transfers 10 energy.</small></span></p>
+                <p><b>04</b><span><strong>STABILIZE THE CORE</strong><small>R restarts the sector; Esc pauses. Complete the route to unlock the next sector.</small></span></p>
               </div>
               <button class="text-button" type="button" data-action="home">← BACK TO MAIN MENU</button>
             </div>
@@ -155,6 +155,29 @@
             <button class="console-button" type="button" data-action="home">MAIN MENU</button>
           </div>
         </div>
+        <section class="energy-hud" aria-label="Thermal engineer energy">
+          <div class="energy-hud-heading">
+            <span class="energy-label"><i aria-hidden="true"></i> ENGINEER ENERGY</span>
+            <span class="energy-value"><strong id="energy-current">60</strong><span> / </span><span id="energy-maximum">100</span><small>UNITS</small></span>
+          </div>
+          <div
+            id="energy-meter"
+            class="energy-meter"
+            role="meter"
+            aria-label="Engineer energy"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="60"
+          >
+            <span id="energy-meter-fill" class="energy-meter-fill"></span>
+            <span class="energy-meter-glint" aria-hidden="true"></span>
+          </div>
+          <div class="energy-rates">
+            <span>COLLECT <strong id="energy-collection-rate">+24</strong> <small>/ SEC</small></span>
+            <span>CONSUME <strong id="energy-consumption-rate">−3</strong> <small>/ SEC ACTIVE</small></span>
+            <span id="energy-source" class="energy-source">SOURCE: THERMAL CELL</span>
+          </div>
+        </section>
         <div class="puzzle-board-wrap">
           <span class="route-terminal inlet-terminal"><i></i> INLET</span>
           <div id="puzzle-board" class="puzzle-board" role="group" aria-label="Rotatable thermal conduits"></div>
@@ -162,6 +185,7 @@
         </div>
         <div class="puzzle-result" aria-live="polite">
           <span class="result-indicator"></span><span class="result-message">ROUTE INCOMPLETE — ROTATE THE FILAMENTS</span>
+          <button class="console-button transfer-button" type="button" data-action="transfer" hidden>TRANSFER 10 ENERGY</button>
           <button class="console-button next-level-button" type="button" data-action="next" hidden>NEXT SECTOR →</button>
           <button class="console-button" type="button" data-action="levels">SELECT SECTOR</button>
         </div>

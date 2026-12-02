@@ -711,6 +711,129 @@ h1 span {
   font-size: 0.72rem;
 }
 
+.energy-hud {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.9rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #29474c;
+  background:
+    linear-gradient(90deg, rgb(34 121 123 / 9%), transparent 68%),
+    #0a171c;
+  box-shadow: inset 0 0 22px rgb(34 177 174 / 4%);
+}
+
+.energy-hud-heading,
+.energy-rates {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.energy-label,
+.energy-rates,
+.energy-value {
+  color: #82a6a7;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.energy-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #b6d2cf;
+}
+
+.energy-label i {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: #64e9d8;
+  box-shadow: 0 0 9px #57ead9;
+}
+
+.energy-value {
+  color: #c9e6df;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.energy-value strong {
+  color: #79f2db;
+  font-size: 0.9rem;
+}
+
+.energy-value small {
+  margin-left: 0.35rem;
+  color: #62878b;
+  font-size: 0.5rem;
+}
+
+.energy-meter {
+  position: relative;
+  height: 0.72rem;
+  overflow: hidden;
+  border: 1px solid #274349;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 8.5%, rgb(3 12 16 / 65%) 8.5% 9.2%),
+    #101f24;
+}
+
+.energy-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 60%;
+  background: linear-gradient(90deg, #168f91, #42d4c0 65%, #a4ffcf);
+  box-shadow: 0 0 15px rgb(77 238 204 / 72%);
+  transition: width 180ms ease, background 180ms ease;
+}
+
+.energy-meter-glint {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0 45%, rgb(235 255 243 / 22%) 50%, transparent 55%);
+  animation: energy-glint 3s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.energy-meter.energy-low .energy-meter-fill {
+  background: linear-gradient(90deg, #9d4536, #ff8653 68%, #ffc172);
+  box-shadow: 0 0 15px rgb(255 119 74 / 68%);
+}
+
+.energy-meter.energy-low + .energy-rates {
+  color: #c08d76;
+}
+
+.energy-rates {
+  flex-wrap: wrap;
+  color: #719194;
+  font-size: 0.51rem;
+}
+
+.energy-rates strong {
+  color: #8de8d2;
+  font-size: 0.57rem;
+}
+
+.energy-rates span:nth-child(2) strong {
+  color: #ffad79;
+}
+
+.energy-rates small {
+  color: #58777b;
+  font-size: 0.46rem;
+}
+
+.energy-source {
+  margin-left: auto;
+  color: #59b9b1;
+}
+
 .operator-status {
   margin: 0.65rem 0 0;
   color: #77bec1;
@@ -1033,6 +1156,21 @@ h1 span {
     flex-direction: column;
   }
 
+  .energy-hud {
+    gap: 0.38rem;
+    padding: 0.6rem;
+  }
+
+  .energy-rates {
+    gap: 0.35rem 0.65rem;
+    font-size: 0.46rem;
+  }
+
+  .energy-source {
+    width: 100%;
+    margin-left: 0;
+  }
+
   .puzzle-controls {
     align-self: stretch;
   }
@@ -1103,6 +1241,18 @@ h1 span {
 @keyframes orbit-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes energy-glint {
+  0%,
+  35% {
+    transform: translateX(-120%);
+  }
+
+  75%,
+  100% {
+    transform: translateX(120%);
   }
 }
 
