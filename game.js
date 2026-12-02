@@ -19,6 +19,13 @@
     unlockedLevels: [1],
     soundOn: true,
     audioContext: null,
+    audioMaster: null,
+    audioReady: false,
+    audioResumePending: false,
+    audioResumeFailed: false,
+    audioErrorAnnounced: false,
+    audioNoiseBuffer: null,
+    footstepTimer: 0,
     completed: false,
     paused: false,
     thermopileActive: false,
@@ -52,6 +59,7 @@
       facingY: 0,
       walking: false,
       stepPhase: 0,
+      footstepTimer: 0,
     },
     charging: false,
     energyEffects: [],
@@ -93,6 +101,18 @@
   const OPPOSITE_DIRECTION = { N: "S", E: "W", S: "N", W: "E" };
   const FILAMENT_PATH = [[-12, -9], [-7, -13], [-2, 0], [3, -13], [8, 0], [13, -9]];
   const MAX_ENERGY_EFFECTS = 32;
+  const SOUND_PRESETS = Object.freeze({
+    step: { notes: [[92, 0.055, "triangle", 0.014], [184, 0.035, "sine", 0.006]] },
+    collect: { notes: [[520, 0.11, "sine", 0.035], [780, 0.16, "triangle", 0.027, 0.045]] },
+    activate: { notes: [[220, 0.2, "sawtooth", 0.03], [440, 0.22, "sine", 0.03, 0.045], [660, 0.28, "triangle", 0.024, 0.09]] },
+    door: { notes: [[125, 0.38, "triangle", 0.04], [250, 0.3, "sine", 0.028, 0.11], [500, 0.2, "sine", 0.018, 0.24]] },
+    chute: { notes: [[330, 0.16, "triangle", 0.03], [495, 0.19, "sine", 0.027, 0.06], [660, 0.22, "sine", 0.022, 0.13]] },
+    transfer: { notes: [[392, 0.16, "sine", 0.024], [587, 0.22, "triangle", 0.03, 0.055], [784, 0.27, "sine", 0.02, 0.13]] },
+    warning: { notes: [[720, 0.12, "square", 0.018], [540, 0.16, "triangle", 0.022, 0.13]] },
+    overheat: { notes: [[180, 0.42, "sawtooth", 0.045], [95, 0.5, "triangle", 0.035, 0.12]] },
+    complete: { notes: [[523, 0.24, "sine", 0.03], [659, 0.26, "sine", 0.03, 0.11], [784, 0.38, "triangle", 0.034, 0.23], [1047, 0.48, "sine", 0.025, 0.34]] },
+    gameOver: { notes: [[440, 0.2, "triangle", 0.03], [330, 0.24, "triangle", 0.03, 0.15], [220, 0.38, "sawtooth", 0.027, 0.31]] },
+  });
   const LEVELS = [
     {
       title: "The First Filament",
@@ -861,7 +881,7 @@
     operatorStatus.textContent = chute.active
       ? `OUTPUT CHUTE ${chute.id} ACTIVE — ${chute.allocation}% ALLOCATION`
       : `OUTPUT CHUTE ${chute.id} STANDBY`;
-    playTone(chute.active ? 700 : 320, 0.12);
+    playSound("chute");
   }
 
   function updateOutputChutes(deltaTime) {
@@ -905,7 +925,7 @@
       if (!anode.overheated && previousTemperature < anode.warningTemperature
         && anode.temperature >= anode.warningTemperature) {
         operatorStatus.textContent = `WARNING — ANODE ${anode.id} AT ${Math.floor(anode.temperature)}°C · REDUCE OUTPUT FLOW`;
-        playTone(480, 0.16);
+        playSound("warning");
       }
 
       if (!anode.overheated && anode.temperature >= anode.dangerLimit) {
@@ -925,12 +945,12 @@
           ? ` AND ARRAY ${anode.affectedArrayIds.join(" / ")}`
           : "";
         operatorStatus.textContent = `CRITICAL — ANODE ${anode.id} OVERHEATED · CHUTE ${chute.id}${disabledEquipment} OFFLINE`;
-        playTone(180, 0.34);
+        playSound("overheat");
       } else if (anode.overheated && anode.temperature <= anode.safeTemperatureLimit) {
         anode.overheated = false;
         anodeStateChanged = true;
         operatorStatus.textContent = `ANODE ${anode.id} COOLED — OUTPUT CHUTE ${chute.id} READY TO REACTIVATE`;
-        playTone(620, 0.12);
+        playSound("warning");
       }
     });
 
@@ -1307,7 +1327,7 @@
       alert = { state: "warning", text: `WARNING · CHUTE ${underpowered.id} UNDERPOWERED` };
     } else if (lowEnergy && isGameActive()) {
       alert = { state: "warning", text: "LOW ENERGY · RECHARGE AT A THERMAL CELL" };
-    } else if (/INSUFFICIENT|DEPLETED|SUPPLY LOST|WARNING|CRITICAL/i.test(prompt)) {
+    } else if (/INSUFFICIENT|DEPLETED|SUPPLY LOST|WARNING|CRITICAL|AUDIO|UNAVAILABLE/i.test(prompt)) {
       alert = { state: "warning", text: prompt };
     }
 
@@ -1355,7 +1375,10 @@
     player.energy = Math.max(0, player.energy - amount);
     updateEnergyHud();
     addEnergyEffect(effectType, amount);
-    playTone(effectType === "transfer" ? 780 : 360, effectType === "transfer" ? 0.18 : 0.1);
+    playSound(effectType === "transfer" ? "transfer" : "ui", {
+      frequency: effectType === "transfer" ? 780 : 360,
+      duration: effectType === "transfer" ? 0.18 : 0.1,
+    });
     return true;
   }
 
@@ -1394,6 +1417,7 @@
       state.charging = charging;
       if (charging) {
         operatorStatus.textContent = "THERMAL CELL LINKED — COLLECTING ENERGY";
+        playSound("collect");
       } else if (nearCell && player.energy >= player.maxEnergy) {
         operatorStatus.textContent = "ENERGY CAPACITY REACHED — THERMAL CELL STANDBY";
       } else if (wasCharging) {
@@ -1485,6 +1509,7 @@
     if (state.chargingArrayId !== previousChargingArrayId) {
       if (chargingArray) {
         operatorStatus.textContent = `ARRAY ${chargingArray.id} CHARGING — +${chargingArray.collectionRate} ENERGY / SEC`;
+        playSound("collect");
       } else if (previousChargingArrayId) {
         const stoppedArray = getAvailableThermopileArrays().find((array) => array.id === previousChargingArrayId);
         operatorStatus.textContent = stoppedArray?.energy === 0
@@ -1612,6 +1637,7 @@
     if (state.chargingEmberId !== previousChargingEmberId) {
       if (chargingEmber) {
         operatorStatus.textContent = `EMBER ${chargingEmber.id} HARVESTING — +${chargingEmber.collectionRate} ENERGY / SEC`;
+        playSound("collect");
       } else if (previousChargingEmberId && !stateChanged) {
         const stoppedEmber = getAvailableCoolingEmbers().find((ember) => ember.id === previousChargingEmberId);
         operatorStatus.textContent = player.energy >= player.maxEnergy
@@ -1724,14 +1750,15 @@
   }
 
   function updateSoundButton() {
-    const soundButton = menuOverlay.querySelector("[data-action='toggle-sound']");
-    const label = soundButton.querySelector("[data-sound-label]");
-    label.textContent = state.soundOn ? "SOUND ON" : "SOUND OFF";
-    soundButton.setAttribute("aria-pressed", String(state.soundOn));
-    soundButton.setAttribute(
-      "aria-label",
-      state.soundOn ? "Turn sound off" : "Turn sound on",
-    );
+    document.querySelectorAll("[data-action='toggle-sound']").forEach((soundButton) => {
+      const label = soundButton.querySelector("[data-sound-label]");
+      if (label) label.textContent = state.soundOn ? "SOUND ON" : "SOUND OFF";
+      soundButton.setAttribute("aria-pressed", String(state.soundOn));
+      soundButton.setAttribute(
+        "aria-label",
+        state.soundOn ? "Turn sound off" : "Turn sound on",
+      );
+    });
   }
 
   function updateLevelButtons() {
@@ -1761,41 +1788,183 @@
     if (name === "levels") updateLevelButtons();
   }
 
-  function playTone(frequency = 480, duration = 0.075) {
-    if (!state.soundOn) return;
+  function reportAudioError(message, error) {
+    if (error) console.error(message, error);
+    const notice = "AUDIO UNAVAILABLE — CONTINUE PLAYING WITHOUT SOUND";
+    if (state.audioErrorAnnounced) {
+      if (isGameActive()) {
+        operatorStatus.textContent = notice;
+        updateMissionHud();
+      }
+      return;
+    }
+    state.audioErrorAnnounced = true;
+    announce("Game audio is unavailable. You can continue playing without sound.");
+    if (isGameActive()) {
+      operatorStatus.textContent = notice;
+      updateMissionHud();
+    }
+  }
+
+  function ensureAudio() {
+    if (!state.soundOn) return false;
+    if (state.audioReady && state.audioContext) {
+      resumeAudioContext();
+      return true;
+    }
+
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) {
+      reportAudioError("Web Audio API is not supported by this browser.");
+      return false;
+    }
 
     try {
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContext) {
-        announce("Audio is not supported in this browser.");
-        return;
-      }
-      if (!state.audioContext) state.audioContext = new AudioContext();
+      const audio = new AudioContext();
+      const master = audio.createGain();
+      const limiter = audio.createDynamicsCompressor();
+      limiter.threshold.value = -18;
+      limiter.knee.value = 12;
+      limiter.ratio.value = 5;
+      limiter.attack.value = 0.008;
+      limiter.release.value = 0.16;
+      master.gain.value = 0;
+      master.connect(limiter);
+      limiter.connect(audio.destination);
 
-      const audio = state.audioContext;
-      if (audio.state === "suspended") {
-        audio.resume().catch((error) => {
-          console.error("Unable to start game audio.", error);
-          announce("Audio could not be started by this browser.");
-        });
+      state.audioContext = audio;
+      state.audioMaster = master;
+      state.audioNoiseBuffer = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+      const noise = state.audioNoiseBuffer.getChannelData(0);
+      for (let index = 0; index < noise.length; index += 1) {
+        noise[index] = (Math.random() * 2 - 1) * 0.35;
       }
 
-      const oscillator = audio.createOscillator();
-      const gain = audio.createGain();
-      const now = audio.currentTime;
-      oscillator.type = "sine";
-      oscillator.frequency.setValueAtTime(frequency, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.035, now + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-      oscillator.connect(gain);
-      gain.connect(audio.destination);
-      oscillator.start(now);
-      oscillator.stop(now + duration);
+      const ambience = audio.createGain();
+      ambience.gain.value = 0.055;
+      ambience.connect(master);
+      const lowOscillator = audio.createOscillator();
+      lowOscillator.type = "sine";
+      lowOscillator.frequency.value = 54;
+      const lowGain = audio.createGain();
+      lowGain.gain.value = 0.36;
+      lowOscillator.connect(lowGain);
+      lowGain.connect(ambience);
+      lowOscillator.start();
+
+      const harmonic = audio.createOscillator();
+      harmonic.type = "triangle";
+      harmonic.frequency.value = 81;
+      const harmonicGain = audio.createGain();
+      harmonicGain.gain.value = 0.12;
+      harmonic.connect(harmonicGain);
+      harmonicGain.connect(ambience);
+      harmonic.start();
+
+      const slowLfo = audio.createOscillator();
+      slowLfo.type = "sine";
+      slowLfo.frequency.value = 0.12;
+      const lfoGain = audio.createGain();
+      lfoGain.gain.value = 0.012;
+      slowLfo.connect(lfoGain);
+      lfoGain.connect(ambience.gain);
+      slowLfo.start();
+
+      const air = audio.createBufferSource();
+      air.buffer = state.audioNoiseBuffer;
+      air.loop = true;
+      const airFilter = audio.createBiquadFilter();
+      airFilter.type = "lowpass";
+      airFilter.frequency.value = 320;
+      const airGain = audio.createGain();
+      airGain.gain.value = 0.012;
+      air.connect(airFilter);
+      airFilter.connect(airGain);
+      airGain.connect(ambience);
+      air.start();
+
+      state.audioReady = true;
+      master.gain.setTargetAtTime(0.68, audio.currentTime, 0.08);
+      resumeAudioContext();
+      return true;
     } catch (error) {
-      console.error("Unable to play the game sound.", error);
-      announce("Game audio is unavailable in this browser.");
+      reportAudioError("Unable to initialize the game audio system.", error);
+      return false;
     }
+  }
+
+  function resumeAudioContext() {
+    const audio = state.audioContext;
+    if (!audio || audio.state !== "suspended" || state.audioResumePending || state.audioResumeFailed) return;
+    state.audioResumePending = true;
+    audio.resume().catch((error) => {
+      state.audioResumeFailed = true;
+      reportAudioError("Unable to start game audio.", error);
+    }).finally(() => {
+      state.audioResumePending = false;
+    });
+  }
+
+  function playSound(name, options = {}) {
+    if (!state.soundOn || !ensureAudio()) return;
+
+    const notes = name === "ui"
+      ? [[options.frequency ?? 480, options.duration ?? 0.075, "sine", 0.018]]
+      : SOUND_PRESETS[name]?.notes;
+    if (!notes) {
+      console.error(`Unknown game sound: ${name}`);
+      return;
+    }
+
+    const audio = state.audioContext;
+    const now = audio.currentTime;
+    try {
+      notes.forEach(([frequency, duration, waveform, volume, delay = 0]) => {
+        const oscillator = audio.createOscillator();
+        const gain = audio.createGain();
+        const start = now + delay;
+        oscillator.type = waveform;
+        oscillator.frequency.setValueAtTime(frequency, start);
+        if (name === "door" && delay === 0) {
+          oscillator.frequency.exponentialRampToValueAtTime(68, start + duration);
+        } else if (name === "overheat" && delay === 0) {
+          oscillator.frequency.exponentialRampToValueAtTime(70, start + duration);
+        } else if (name === "gameOver") {
+          oscillator.frequency.exponentialRampToValueAtTime(frequency * 0.72, start + duration);
+        }
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(volume, start + Math.min(0.025, duration * 0.25));
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        oscillator.connect(gain);
+        gain.connect(state.audioMaster);
+        oscillator.start(start);
+        oscillator.stop(start + duration + 0.015);
+      });
+    } catch (error) {
+      reportAudioError("Unable to play a game sound.", error);
+    }
+  }
+
+  function playTone(frequency = 480, duration = 0.075) {
+    playSound("ui", { frequency, duration });
+  }
+
+  function setSoundEnabled(enabled) {
+    state.soundOn = enabled;
+    if (enabled) {
+      state.audioResumeFailed = false;
+      ensureAudio();
+    }
+    if (state.audioReady && state.audioContext && state.audioMaster) {
+      state.audioMaster.gain.setTargetAtTime(
+        enabled ? 0.68 : 0,
+        state.audioContext.currentTime,
+        0.035,
+      );
+    }
+    updateSoundButton();
+    saveSoundSetting();
+    if (enabled) playSound("ui", { frequency: 520, duration: 0.09 });
   }
 
   function setMenuVisibility(visible) {
@@ -1947,7 +2116,7 @@
       operatorStatus.textContent = "CORE STABILIZED — BALANCE BOTH OUTPUTS TO RELEASE THE FINAL AIRLOCK";
       updateLevelThreeObjectives();
       updateMissionHud();
-      playTone(740, 0.2);
+      playSound("transfer");
       return;
     }
 
@@ -2019,7 +2188,7 @@
     }
     updateLevelButtons();
     gameConsole.querySelector(".next-level-button").hidden = nextLevel > LEVELS.length;
-    playTone(740, 0.2);
+    playSound("complete");
   }
 
   function startLevel(levelNumber) {
@@ -2115,10 +2284,7 @@
         showMenuScreen("home");
         break;
       case "toggle-sound":
-        state.soundOn = !state.soundOn;
-        updateSoundButton();
-        saveSoundSetting();
-        playTone(520, 0.09);
+        setSoundEnabled(!state.soundOn);
         break;
       case "reset":
         if (state.currentPuzzle) {
@@ -2154,6 +2320,7 @@
     state.player.facingY = 0;
     state.player.walking = false;
     state.player.stepPhase = 0;
+    state.player.footstepTimer = 0;
     state.doors = createLevelDoors(state.currentLevel);
     state.outputChutes = createOutputChutes();
     state.tileMap = buildLevelMap();
@@ -2258,7 +2425,7 @@
         door.closeTimer = 0;
         door.openingPulse = 1;
         operatorStatus.textContent = `${door.id} UNLOCKED — ${door.energyRequirement} ENERGY TRANSFERRED · OPENING`;
-        playTone(660, 0.16);
+        playSound("door");
       } else if (door.state === "open") {
         if (isPlayerInsideDoor(door)) {
           operatorStatus.textContent = `${door.id} CANNOT CLOSE WHILE THE ENGINEER IS IN THE DOORWAY`;
@@ -2267,13 +2434,13 @@
         door.state = "closing";
         door.closeTimer = 0;
         operatorStatus.textContent = `${door.id} CLOSING`;
-        playTone(340, 0.14);
+        playSound("door");
       } else if (door.state === "closing") {
         door.state = "opening";
         door.openingPulse = 1;
         door.closeTimer = 0;
         operatorStatus.textContent = `${door.id} REOPENING`;
-        playTone(660, 0.14);
+        playSound("door");
       } else {
         operatorStatus.textContent = `${door.id} OPENING — PLEASE WAIT`;
       }
@@ -2302,7 +2469,7 @@
         state.activeEmberId = null;
         state.chargingEmberId = null;
         operatorStatus.textContent = `EMBER ${nearbyEmber.id} INACTIVE — PRESS SPACE TO REACTIVATE`;
-        playTone(300, 0.16);
+        playSound("ui", { frequency: 300, duration: 0.16 });
       } else {
         THERMOPILE_ARRAYS.forEach((array) => {
           array.active = false;
@@ -2317,7 +2484,7 @@
         state.activeEmberId = nearbyEmber.id;
         state.chargingEmberId = null;
         operatorStatus.textContent = `EMBER ${nearbyEmber.id} ACTIVE — WITHIN ${nearbyEmber.collectionRange} RANGE TO HARVEST`;
-        playTone(690, 0.18);
+        playSound("activate");
       }
       updateEnergyHud();
       return;
@@ -2343,7 +2510,7 @@
         state.activeArrayId = null;
         state.chargingArrayId = null;
         operatorStatus.textContent = `ARRAY ${nearbyArray.id} INACTIVE — PRESS SPACE TO REACTIVATE`;
-        playTone(300, 0.16);
+        playSound("ui", { frequency: 300, duration: 0.16 });
       } else {
         THERMOPILE_ARRAYS.forEach((array) => {
           array.active = false;
@@ -2358,7 +2525,7 @@
         state.activeArrayId = nearbyArray.id;
         state.chargingArrayId = null;
         operatorStatus.textContent = `ARRAY ${nearbyArray.id} ACTIVE — STAY WITHIN ${nearbyArray.collectionRange} RANGE TO CHARGE`;
-        playTone(760, 0.2);
+        playSound("activate");
       }
       updateEnergyHud();
       return;
@@ -2388,7 +2555,10 @@
     operatorStatus.textContent = state.thermopileActive
       ? `THERMOPILE ACTIVATED — ${THERMOPILE_STARTUP_COST} ENERGY STARTUP`
       : "THERMOPILE STANDBY — CORE STABILIZED";
-    playTone(state.thermopileActive ? 760 : 300, 0.2);
+    playSound(state.thermopileActive ? "activate" : "ui", {
+      frequency: 300,
+      duration: 0.2,
+    });
   }
 
   function setPaused(paused) {
@@ -2475,7 +2645,16 @@
     }
 
     player.walking = Math.hypot(player.velocityX, player.velocityY) > 12;
-    if (player.walking) player.stepPhase += deltaTime * 11;
+    if (player.walking) {
+      player.stepPhase += deltaTime * 11;
+      player.footstepTimer -= deltaTime;
+      if (player.footstepTimer <= 0) {
+        playSound("step");
+        player.footstepTimer = 0.38;
+      }
+    } else {
+      player.footstepTimer = Math.min(player.footstepTimer, 0.1);
+    }
   }
 
   function roundedRect(x, y, width, height, radius, fill, stroke) {
@@ -4324,6 +4503,18 @@
     }
   });
 
+  function unlockAudioFromInteraction() {
+    if (!state.soundOn) return;
+    state.audioResumeFailed = false;
+    ensureAudio();
+  }
+
+  window.addEventListener("pointerdown", unlockAudioFromInteraction);
+  window.addEventListener("keydown", unlockAudioFromInteraction);
+  window.addEventListener("filament:gameover", () => {
+    playSound("gameOver");
+  });
+
   gameConsole.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target) return;
@@ -4355,7 +4546,7 @@
         return;
       }
       handleMenuAction(target.dataset.action);
-      playTone();
+      if (target.dataset.action !== "toggle-sound") playTone();
     }
   });
 

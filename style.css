@@ -1938,6 +1938,24 @@ h1 span {
   text-align: center;
 }
 
+.sound-toggle--compact {
+  display: inline-flex;
+  min-height: 1.65rem;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  padding: 0.25rem 0.5rem;
+  border-color: #31545a;
+  color: #9ac9c9;
+  font-size: 0.47rem;
+}
+
+.sound-toggle--compact:hover,
+.sound-toggle--compact:focus-visible {
+  border-color: #5cdee0;
+  color: #efffff;
+}
+
 .output-chute-readout span:last-child strong {
   color: var(--output-color);
   font-size: 0.69rem;
@@ -1995,6 +2013,11 @@ h1 span {
   .mission-controls {
     gap: 0.4rem 0.6rem;
     font-size: 0.44rem;
+  }
+
+  .sound-toggle--compact {
+    margin-left: 0;
+    font-size: 0.43rem;
   }
 }
 

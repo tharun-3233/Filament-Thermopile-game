@@ -36,6 +36,22 @@ timed airlock. Completing a mission unlocks the next sector.
 Unlocked sectors and the sound preference are saved in the browser's
 `localStorage`.
 
+## Sound and ambience
+
+Game audio is synthesized with the Web Audio API, so no local sound files are
+required. The first pointer or keyboard interaction initializes the audio
+context and a quiet, filtered laboratory hum. Short synthesized cues cover
+footsteps, energy collection and transfer, array activation, doors, output
+chutes, anode warnings/overheating, and mission completion. Audio is routed
+through a compressor and master gain; the sound toggle is available in both the
+menu and active mission HUD and its preference is saved locally. If a browser
+does not support audio or blocks startup, the game remains playable and reports
+the audio issue without interrupting the simulation.
+
+There is no failure/game-over state in the current levels. A future failure
+flow can dispatch `new Event("filament:gameover")` on `window` to play the
+provided descending game-over cue.
+
 ## First level: The First Filament
 
 The easy opening mission is a short, guided laboratory run. Move left to the
