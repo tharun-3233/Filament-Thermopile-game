@@ -122,6 +122,33 @@
 
           <p id="app-status" class="app-status" role="status" aria-live="polite"></p>
         </section>
+        <section id="tutorial-overlay" class="tutorial-overlay" aria-label="How to play tutorial" aria-modal="true" role="dialog" hidden>
+          <div class="tutorial-shell">
+            <header class="tutorial-topbar">
+              <span class="tutorial-brand"><i aria-hidden="true"></i> FT / OPERATOR FIELD GUIDE</span>
+              <div class="tutorial-progress-wrap" aria-label="Tutorial progress">
+                <span id="tutorial-progress-label">PAGE 1 / 10</span>
+                <div id="tutorial-progress-dots" class="tutorial-progress-dots" aria-hidden="true"></div>
+              </div>
+              <button class="tutorial-skip" type="button" data-tutorial-action="skip">SKIP TUTORIAL <span aria-hidden="true">→</span></button>
+            </header>
+            <div id="tutorial-page-panel" class="tutorial-page-panel" aria-live="polite" aria-atomic="true">
+              <p id="tutorial-page-eyebrow" class="tutorial-page-eyebrow"></p>
+              <h2 id="tutorial-page-title" class="tutorial-page-title"></h2>
+              <div id="tutorial-page-content" class="tutorial-page-content"></div>
+            </div>
+            <footer class="tutorial-footer">
+              <button id="tutorial-previous" class="tutorial-nav-button" type="button" data-tutorial-action="previous">
+                <span aria-hidden="true">←</span> PREVIOUS
+              </button>
+              <button class="tutorial-menu-link" type="button" data-tutorial-action="menu">BACK TO MENU</button>
+              <button id="tutorial-nav-next" class="tutorial-nav-button tutorial-nav-primary" type="button" data-tutorial-action="next">
+                NEXT <span aria-hidden="true">→</span>
+              </button>
+            </footer>
+          </div>
+          <div class="tutorial-particles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </section>
         <section id="pause-overlay" class="pause-overlay" aria-label="Game paused" hidden>
           <div class="pause-card">
             <p class="menu-eyebrow"><span class="live-dot"></span> THERMAL SYSTEMS ON HOLD</p>

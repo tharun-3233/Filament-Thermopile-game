@@ -29,6 +29,8 @@
     footstepTimer: 0,
     completed: false,
     paused: false,
+    tutorialCompleted: false,
+    tutorialPage: 0,
     thermopileActive: false,
     activeArrayId: null,
     nearbyArrayId: null,
@@ -98,8 +100,18 @@
   const missionPromptCopy = document.querySelector("#mission-prompt-copy");
   const missionAlert = document.querySelector("#mission-alert");
   const missionAlertCopy = document.querySelector("#mission-alert-copy");
+  const tutorialOverlay = document.querySelector("#tutorial-overlay");
+  const tutorialPagePanel = document.querySelector("#tutorial-page-panel");
+  const tutorialPageEyebrow = document.querySelector("#tutorial-page-eyebrow");
+  const tutorialPageTitle = document.querySelector("#tutorial-page-title");
+  const tutorialPageContent = document.querySelector("#tutorial-page-content");
+  const tutorialProgressLabel = document.querySelector("#tutorial-progress-label");
+  const tutorialProgressDots = document.querySelector("#tutorial-progress-dots");
+  const tutorialPrevious = document.querySelector("#tutorial-previous");
+  const tutorialNext = document.querySelector("#tutorial-nav-next");
   const progressStorageKey = "filamentThermopile.progress";
   const soundStorageKey = "filamentThermopile.sound";
+  const tutorialStorageKey = "filamentThermopile.tutorialCompleted";
   const DIRECTIONS = ["N", "E", "S", "W"];
   const DIRECTION_STEPS = {
     N: [-1, 0],
@@ -157,6 +169,182 @@
         { row: 0, column: 0, shape: "elbow", solution: 0, rotation: 3 },
       ],
       goal: { row: 0, column: 0, direction: "N" },
+    },
+  ];
+  const TUTORIAL_PAGES = [
+    {
+      eyebrow: "01 / THERMAL SYSTEMS ORIENTATION",
+      title: "WELCOME TO FILAMENT THERMOPILE",
+      content: `
+        <div class="tutorial-hero-layout">
+          <div class="tutorial-copy">
+            <p>You are a thermal engineer trapped inside a futuristic vacuum-tube laboratory.</p>
+            <p>Your mission is to collect thermal energy, power laboratory equipment, balance two competing output chutes, avoid dangerous overheating, and reach the extraction portal.</p>
+            <p>Every unit of energy matters. Plan carefully, because the wrong energy decision can shut down the laboratory.</p>
+            <div class="tutorial-callout"><span aria-hidden="true">✦</span> MISSION STATUS <strong>EXTRACTION REQUIRED</strong></div>
+          </div>
+          <div class="lab-illustration" aria-label="Illustration of a futuristic thermal laboratory">
+            <span class="lab-window"></span><span class="lab-pipe lab-pipe-one"></span><span class="lab-pipe lab-pipe-two"></span>
+            <span class="lab-vessel"><i></i><b></b></span><span class="lab-console"><i></i><i></i><i></i></span>
+            <span class="lab-door"><i></i></span><span class="lab-floor"></span>
+            <span class="lab-caption">THERMAL LAB / CHAMBER 07</span>
+          </div>
+        </div>`,
+    },
+    {
+      eyebrow: "02 / YOUR OBJECTIVES",
+      title: "YOUR MISSION",
+      content: `
+        <p class="tutorial-lead">Restore the laboratory one system at a time. Your extraction route opens when the level's required systems are online.</p>
+        <div class="objective-grid">
+          <article><b>01</b><span>◈</span><strong>Collect energy</strong><small>Gather power from cooling embers.</small></article>
+          <article><b>02</b><span>⟡</span><strong>Harvest heat</strong><small>Use tungsten-glow thermopile arrays.</small></article>
+          <article><b>03</b><span>⌑</span><strong>Open auxiliary doors</strong><small>Transfer energy to door systems.</small></article>
+          <article><b>04</b><span>⇄</span><strong>Balance the supply</strong><small>Share power between Chute A and B.</small></article>
+          <article><b>05</b><span>◇</span><strong>Protect glass anodes</strong><small>Keep sensitive components cool.</small></article>
+          <article><b>06</b><span>▤</span><strong>Activate systems</strong><small>Complete each level's equipment objectives.</small></article>
+          <article class="objective-extract"><b>07</b><span>◎</span><strong>Reach extraction</strong><small>Find the portal and escape the lab.</small></article>
+        </div>`,
+    },
+    {
+      eyebrow: "03 / OPERATOR INPUT",
+      title: "CONTROLS",
+      content: `
+        <div class="controls-layout">
+          <div class="control-grid">
+            <div><kbd>W</kbd><span>or</span><kbd>↑</kbd><strong>Move upward</strong></div>
+            <div><kbd>S</kbd><span>or</span><kbd>↓</kbd><strong>Move downward</strong></div>
+            <div><kbd>A</kbd><span>or</span><kbd>←</kbd><strong>Move left</strong></div>
+            <div><kbd>D</kbd><span>or</span><kbd>→</kbd><strong>Move right</strong></div>
+            <div><kbd class="wide-key">E</kbd><strong>Interact with nearby equipment</strong></div>
+            <div><kbd class="wide-key">SPACE</kbd><strong>Activate thermopile / harvest energy</strong></div>
+            <div><kbd>R</kbd><strong>Restart the current level</strong></div>
+            <div><kbd>ESC</kbd><strong>Pause or resume the game</strong></div>
+          </div>
+          <div class="operator-demo" aria-label="Animated thermal engineer movement demonstration">
+            <span class="demo-track"><i></i><i></i><i></i></span>
+            <span class="demo-ember">✦</span><span class="demo-player"><i></i><b></b></span>
+            <span class="demo-label">ENGINEER IN MOTION</span><span class="demo-arrow">↔</span>
+          </div>
+        </div>
+        <p class="tutorial-footnote">Move around the laboratory freely. Equipment responds when you are close enough to interact.</p>`,
+    },
+    {
+      eyebrow: "04 / POWER MANAGEMENT",
+      title: "THERMAL ENERGY",
+      content: `
+        <div class="energy-layout">
+          <div class="tutorial-copy">
+            <p>Thermal energy is the power you need to operate the laboratory.</p>
+            <p>You collect energy from cooling embers using the tungsten-glow thermopile.</p>
+            <p>Your energy meter shows how much power you currently have.</p>
+            <p>Use energy carefully. If your energy reaches zero, you may be unable to open doors or activate important equipment.</p>
+          </div>
+          <div class="energy-demo">
+            <div class="demo-meter-heading"><span>ENGINEER ENERGY</span><strong>68 <small>/ 100 U</small></strong></div>
+            <div class="demo-energy-meter"><i></i></div>
+            <div class="demo-energy-labels"><span>COLLECT <b>+24</b></span><span>CONSUME <b>−08</b></span></div>
+            <div class="demo-energy-transfer"><span class="demo-thermopile">ϟ</span><i></i><span class="demo-battery">▰</span></div>
+            <small class="demo-energy-caption">HEAT IN → USABLE POWER</small>
+          </div>
+        </div>`,
+    },
+    {
+      eyebrow: "05 / HARVESTING HEAT",
+      title: "COOLING EMBERS & THERMOPILES",
+      content: `
+        <div class="tutorial-copy tutorial-copy-wide">
+          <p>Cooling embers are the energy sources inside the laboratory.</p>
+          <p>Move near an ember and activate your thermopile to collect energy.</p>
+          <p>Some embers may become depleted after harvesting. Wait for them to recharge if the level supports recharge mechanics.</p>
+          <p>The thermopile converts a heat difference into usable energy. Activate it near the correct thermal source to harvest energy.</p>
+        </div>
+        <div class="harvest-demo" aria-label="Animated energy transfer from an ember to the thermopile and player">
+          <div class="harvest-node ember-node"><span>✦</span><strong>COOLING EMBER</strong></div>
+          <i class="transfer-beam"></i>
+          <div class="harvest-node pile-node"><span>ϟ</span><strong>TUNGSTEN ARRAY</strong></div>
+          <i class="transfer-beam transfer-beam-two"></i>
+          <div class="harvest-node meter-node"><span>▰</span><strong>ENERGY METER</strong></div>
+        </div>`,
+    },
+    {
+      eyebrow: "06 / ACCESS SYSTEMS",
+      title: "AUXILIARY DOORS",
+      content: `
+        <div class="tutorial-door-layout">
+          <div class="tutorial-copy">
+            <p>Auxiliary doors block your path.</p>
+            <p>Some doors require a specific amount of energy before they can open.</p>
+            <p>Approach the door and press <kbd>E</kbd> to interact.</p>
+            <p>If you have enough energy, the door will open and allow you to continue.</p>
+          </div>
+          <div class="door-demo" aria-label="Animated auxiliary door opening">
+            <div class="door-frame"><i class="door-panel door-panel-left"></i><i class="door-panel door-panel-right"></i><span class="door-light"></span></div>
+            <span class="door-arrow">→</span>
+            <div class="door-frame door-open"><i class="door-panel door-panel-left"></i><i class="door-panel door-panel-right"></i><span class="door-light"></span></div>
+            <div class="door-state-labels"><strong>CLOSED</strong><strong>OPEN · ACCESS GRANTED</strong></div>
+          </div>
+        </div>`,
+    },
+    {
+      eyebrow: "07 / DISTRIBUTION SYSTEMS",
+      title: "THE TWO OUTPUT CHUTES",
+      content: `
+        <div class="tutorial-copy tutorial-copy-wide">
+          <p>Output Chute A and Output Chute B compete for the laboratory's energy supply.</p>
+          <p>You must balance energy between both chutes. If one chute receives too much energy, the other may become underpowered.</p>
+          <p>Watch both output meters and keep them within their required ranges.</p>
+          <p>Some levels require both chutes to reach their target output before the exit unlocks.</p>
+        </div>
+        <div class="chute-demo">
+          <div class="chute-meter chute-a"><span><strong>OUTPUT CHUTE A</strong><b>52%</b></span><i><em></em></i><small>STABLE SUPPLY</small></div>
+          <div class="balance-hub"><span>⇄</span><small>BALANCE</small></div>
+          <div class="chute-meter chute-b"><span><strong>OUTPUT CHUTE B</strong><b>48%</b></span><i><em></em></i><small>STABLE SUPPLY</small></div>
+        </div>`,
+    },
+    {
+      eyebrow: "08 / TEMPERATURE SAFETY",
+      title: "OVERHEATING GLASS ANODES",
+      content: `
+        <div class="tutorial-copy tutorial-copy-wide">
+          <p>Glass anodes are sensitive laboratory components. Too much energy can cause them to overheat.</p>
+          <p>Watch the temperature indicator. If an anode becomes dangerously hot, nearby equipment may shut down temporarily.</p>
+          <p>Reduce the energy flow, move away, or wait for the anode to cool. Never ignore the overheating warning.</p>
+        </div>
+        <div class="temperature-levels">
+          <article class="temperature-safe"><span>✓</span><strong>SAFE</strong><b>30–69°C</b><small>Systems nominal</small></article>
+          <article class="temperature-warning"><span>!</span><strong>WARNING</strong><b>70–99°C</b><small>Reduce energy flow</small></article>
+          <article class="temperature-critical"><span>×</span><strong>CRITICAL</strong><b>100°C</b><small>Equipment may shut down</small></article>
+        </div>`,
+    },
+    {
+      eyebrow: "09 / CHAMBER ROADMAP",
+      title: "YOUR THREE LEVELS",
+      content: `
+        <div class="level-preview-grid">
+          <article class="level-preview level-preview-one"><span>SECTOR / 01</span><b>01</b><strong>THE FIRST FILAMENT</strong><p>Learn the controls, collect thermal energy, open your first auxiliary door, and reach the extraction portal.</p><i>GUIDED LAB RUN · EASY</i></article>
+          <article class="level-preview level-preview-two"><span>SECTOR / 02</span><b>02</b><strong>DUAL CHUTE CHALLENGE</strong><p>Balance two competing output chutes, manage several energy sources, and solve more advanced laboratory puzzles.</p><i>MULTI-ROOM PUZZLE · MEDIUM</i></article>
+          <article class="level-preview level-preview-three"><span>SECTOR / 03</span><b>03</b><strong>THE CRITICAL GLOW</strong><p>Use every skill you have learned. Manage limited energy, avoid overheating, activate the final systems, and escape the laboratory.</p><i>FINAL THERMAL GAUNTLET · HARD</i></article>
+        </div>`,
+    },
+    {
+      eyebrow: "10 / OPERATOR CLEARANCE GRANTED",
+      title: "YOU ARE READY, THERMAL ENGINEER!",
+      content: `
+        <div class="ready-panel">
+          <div class="ready-emblem" aria-hidden="true"><span>ϟ</span><i></i></div>
+          <p class="ready-motto">Collect energy. Balance the supply. Control the heat. Escape the laboratory.</p>
+          <div class="ready-summary">
+            <span><b>MISSION</b> Activate the required systems and reach extraction.</span>
+            <span><b>MOVE</b> WASD / ARROW KEYS</span>
+            <span><b>INTERACT</b> E · ACTIVATE / HARVEST SPACE · PAUSE ESC · RESTART R</span>
+          </div>
+          <div class="ready-actions">
+            <button type="button" class="tutorial-start-button" data-tutorial-action="start-level">START LEVEL 1 <span aria-hidden="true">↗</span></button>
+            <button type="button" class="tutorial-review-button" data-tutorial-action="review">REVIEW TUTORIAL</button>
+            <button type="button" class="tutorial-review-button" data-tutorial-action="menu">BACK TO MENU</button>
+          </div>
+        </div>`,
     },
   ];
 
@@ -1735,6 +1923,7 @@
       if (savedSound !== null) {
         state.soundOn = savedSound === "on";
       }
+      state.tutorialCompleted = localStorage.getItem(tutorialStorageKey) === "complete";
     } catch (error) {
       console.error("Unable to load saved game settings.", error);
       announce("Saved settings could not be read. You can still play this session.");
@@ -1750,6 +1939,17 @@
     } catch (error) {
       console.error("Unable to save unlocked level progress.", error);
       announce("Progress could not be saved in this browser.");
+    }
+  }
+
+  function saveTutorialCompletion() {
+    if (state.tutorialCompleted) return;
+    state.tutorialCompleted = true;
+    try {
+      localStorage.setItem(tutorialStorageKey, "complete");
+    } catch (error) {
+      console.error("Unable to save tutorial completion.", error);
+      announce("Tutorial completion could not be saved in this browser.");
     }
   }
 
@@ -1791,6 +1991,8 @@
 
   function showMenuScreen(name) {
     menuOverlay.hidden = false;
+    tutorialOverlay.hidden = true;
+    tutorialOverlay.closest(".canvas-stage").classList.remove("tutorial-active");
     gameConsole.hidden = true;
     resultOverlay.hidden = true;
     state.gameState = "main-menu";
@@ -2283,6 +2485,8 @@
     }
     state.completed = false;
     state.paused = false;
+    tutorialOverlay.hidden = true;
+    tutorialOverlay.closest(".canvas-stage").classList.remove("tutorial-active");
     resultOverlay.hidden = true;
     pauseOverlay.hidden = true;
     heldKeys.clear();
@@ -2340,15 +2544,89 @@
     announce("");
   }
 
+  function showTutorialPage(pageNumber) {
+    const page = TUTORIAL_PAGES[pageNumber];
+    if (!page) return;
+
+    state.tutorialPage = pageNumber;
+    state.gameState = "tutorial";
+    state.paused = true;
+    heldKeys.clear();
+    menuOverlay.hidden = true;
+    gameConsole.hidden = true;
+    pauseOverlay.hidden = true;
+    resultOverlay.hidden = true;
+    tutorialOverlay.hidden = false;
+    tutorialOverlay.closest(".canvas-stage").classList.add("tutorial-active");
+
+    tutorialPageEyebrow.textContent = page.eyebrow;
+    tutorialPageTitle.textContent = page.title;
+    tutorialPageContent.innerHTML = page.content;
+    tutorialPagePanel.scrollTop = 0;
+    tutorialProgressLabel.textContent = `PAGE ${pageNumber + 1} / ${TUTORIAL_PAGES.length}`;
+    tutorialProgressDots.innerHTML = TUTORIAL_PAGES.map((_, index) =>
+      `<i class="${index <= pageNumber ? "is-complete" : ""}"></i>`).join("");
+    tutorialPrevious.disabled = pageNumber === 0;
+    tutorialNext.hidden = pageNumber === TUTORIAL_PAGES.length - 1;
+    document.querySelector(".tutorial-skip").hidden = pageNumber === TUTORIAL_PAGES.length - 1;
+    document.querySelector(".tutorial-menu-link").hidden = pageNumber === TUTORIAL_PAGES.length - 1;
+    tutorialPagePanel.classList.remove("tutorial-page-enter");
+    void tutorialPagePanel.offsetWidth;
+    tutorialPagePanel.classList.add("tutorial-page-enter");
+
+    if (pageNumber === TUTORIAL_PAGES.length - 1) {
+      saveTutorialCompletion();
+      window.requestAnimationFrame(() => {
+        tutorialPageContent.querySelector("[data-tutorial-action='start-level']")?.focus();
+      });
+    }
+  }
+
+  function openTutorial() {
+    showTutorialPage(0);
+    window.requestAnimationFrame(() => tutorialNext.focus());
+  }
+
+  function handleTutorialAction(action) {
+    switch (action) {
+      case "next":
+        showTutorialPage(Math.min(state.tutorialPage + 1, TUTORIAL_PAGES.length - 1));
+        break;
+      case "previous":
+        showTutorialPage(Math.max(state.tutorialPage - 1, 0));
+        break;
+      case "skip":
+        saveTutorialCompletion();
+        showTutorialPage(TUTORIAL_PAGES.length - 1);
+        break;
+      case "start-level":
+        saveTutorialCompletion();
+        startLevel(1);
+        break;
+      case "review":
+        showTutorialPage(0);
+        window.requestAnimationFrame(() => tutorialNext.focus());
+        break;
+      case "menu":
+        showMenuScreen("home");
+        break;
+      default:
+        console.error(`Unknown tutorial action: ${action}`);
+    }
+  }
+
   function handleMenuAction(action) {
     switch (action) {
       case "start":
-        startLevel(1);
+        if (state.tutorialCompleted) startLevel(1);
+        else openTutorial();
         break;
       case "levels":
         showMenuScreen("levels");
         break;
       case "how-to":
+        openTutorial();
+        break;
       case "credits":
         showMenuScreen(action);
         break;
@@ -4579,6 +4857,13 @@
       handleMenuAction(target.dataset.action);
       if (target.dataset.action !== "toggle-sound") playTone();
     }
+  });
+
+  tutorialOverlay.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-tutorial-action]");
+    if (!target || target.disabled) return;
+    handleTutorialAction(target.dataset.tutorialAction);
+    playTone();
   });
 
   function unlockAudioFromInteraction() {
